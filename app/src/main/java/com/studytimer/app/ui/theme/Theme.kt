@@ -12,15 +12,31 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.studytimer.app.R
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.ThemeMode
+
+/**
+ * Bundled SIL Open Font License 1.1 serif display family for Reading Room numerals and titles.
+ * Static OTF weights work consistently across API 26–35 with zero network fetches.
+ */
+val ReadingRoomClockFontFamily = FontFamily(
+    Font(R.font.stix_two_text_regular, FontWeight.Normal),
+    Font(R.font.stix_two_text_medium, FontWeight.Medium),
+    Font(R.font.stix_two_text_semibold, FontWeight.SemiBold),
+)
 
 @Immutable
 data class StudyPalette(
     val isDark: Boolean,
     val canvas: Color,
+    val fullScreenBlack: Color,
+    val fullScreenOnBlackPrimary: Color,
+    val fullScreenOnBlackMuted: Color,
     val surface: Color,
     val surfaceElevated: Color,
     val surfaceMuted: Color,
@@ -42,10 +58,10 @@ data class StudyPalette(
 )
 
 fun accentPreviewColor(palette: AccentPalette, isDark: Boolean): Color = when (palette) {
-    AccentPalette.INDIGO -> if (isDark) Color(0xFF6C8CFF) else Color(0xFF3B5BDB)
-    AccentPalette.EMERALD -> if (isDark) Color(0xFF34D399) else Color(0xFF0F766E)
-    AccentPalette.AMBER -> if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
-    AccentPalette.ROSE -> if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C)
+    AccentPalette.AMBER -> if (isDark) Color(0xFFE0A458) else Color(0xFF9A5B13)
+    AccentPalette.INDIGO -> if (isDark) Color(0xFF8FA6FF) else Color(0xFF3B55B5)
+    AccentPalette.EMERALD -> if (isDark) Color(0xFF56C798) else Color(0xFF1F6E57)
+    AccentPalette.ROSE -> if (isDark) Color(0xFFF08595) else Color(0xFFA62646)
 }
 
 fun buildStudyPalette(
@@ -53,33 +69,36 @@ fun buildStudyPalette(
     accent: AccentPalette,
 ): StudyPalette = if (isDark) {
     val (focus, onFocus, focusDim) = when (accent) {
-        // Exact Slice 1 dark baseline for Indigo
-        AccentPalette.INDIGO -> Triple(Color(0xFF6C8CFF), Color(0xFF0A1024), Color(0xFF222C4D))
-        AccentPalette.EMERALD -> Triple(Color(0xFF34D399), Color(0xFF062319), Color(0xFF15382C))
-        AccentPalette.AMBER -> Triple(Color(0xFFFBBF24), Color(0xFF231802), Color(0xFF3B2D12))
-        AccentPalette.ROSE -> Triple(Color(0xFFFB7185), Color(0xFF2B0A12), Color(0xFF3D1C26))
+        // Reading Room default: soft amber on warm near-black
+        AccentPalette.AMBER -> Triple(Color(0xFFE0A458), Color(0xFF1B1307), Color(0xFF342717))
+        AccentPalette.INDIGO -> Triple(Color(0xFF8FA6FF), Color(0xFF0D1329), Color(0xFF212945))
+        AccentPalette.EMERALD -> Triple(Color(0xFF56C798), Color(0xFF082117), Color(0xFF173328))
+        AccentPalette.ROSE -> Triple(Color(0xFFF08595), Color(0xFF2A0C12), Color(0xFF3A1E24))
     }
-    // Keep Break visually distinct from Focus even when Emerald is selected as the Focus accent.
+    // Keep Break visually distinct from Focus across every accent choice.
     val (brk, onBrk, brkDim) = if (accent == AccentPalette.EMERALD) {
-        Triple(Color(0xFF38BDF8), Color(0xFF062030), Color(0xFF143144))
+        Triple(Color(0xFF74B8D8), Color(0xFF091E2A), Color(0xFF172F3D))
     } else {
-        Triple(Color(0xFF4ADE80), Color(0xFF082213), Color(0xFF1A3427))
+        Triple(Color(0xFF7FB68E), Color(0xFF0D2013), Color(0xFF1B2E21))
     }
     val (warn, onWarn, warnDim) = if (accent == AccentPalette.AMBER) {
-        Triple(Color(0xFF60A5FA), Color(0xFF081B33), Color(0xFF1A2C47))
+        Triple(Color(0xFF93B7DF), Color(0xFF0B1C2D), Color(0xFF1C2B3B))
     } else {
-        Triple(Color(0xFFF59E0B), Color(0xFF241602), Color(0xFF3A2C14))
+        Triple(Color(0xFFE0A458), Color(0xFF1B1307), Color(0xFF342717))
     }
     StudyPalette(
         isDark = true,
-        canvas = Color(0xFF0E1015),
-        surface = Color(0xFF151922),
-        surfaceElevated = Color(0xFF1D2330),
-        surfaceMuted = Color(0xFF252C3B),
-        borderSubtle = Color(0xFF2B3345),
-        textPrimary = Color(0xFFF4F6FA),
-        textSecondary = Color(0xFF9BA5B8),
-        textMuted = Color(0xFF8993A7),
+        canvas = Color(0xFF11100E),
+        fullScreenBlack = Color(0xFF000000),
+        fullScreenOnBlackPrimary = Color(0xFFF3EFE6),
+        fullScreenOnBlackMuted = Color(0xFFA1988B),
+        surface = Color(0xFF191714),
+        surfaceElevated = Color(0xFF23201C),
+        surfaceMuted = Color(0xFF2D2924),
+        borderSubtle = Color(0xFF35302A),
+        textPrimary = Color(0xFFF3EFE6),
+        textSecondary = Color(0xFFB8B0A3),
+        textMuted = Color(0xFFA1988B),
         focusAccent = focus,
         onFocusAccent = onFocus,
         focusAccentDim = focusDim,
@@ -89,36 +108,39 @@ fun buildStudyPalette(
         warningAccent = warn,
         onWarningAccent = onWarn,
         warningAccentDim = warnDim,
-        dangerAccent = Color(0xFFF87171),
-        onDangerAccent = Color(0xFF2B0B0B),
+        dangerAccent = Color(0xFFE87A72),
+        onDangerAccent = Color(0xFF290D0B),
     )
 } else {
     val (focus, onFocus, focusDim) = when (accent) {
-        AccentPalette.INDIGO -> Triple(Color(0xFF3B5BDB), Color(0xFFFFFFFF), Color(0xFFE3E9FF))
-        AccentPalette.EMERALD -> Triple(Color(0xFF0F766E), Color(0xFFFFFFFF), Color(0xFFD8F3EF))
-        AccentPalette.AMBER -> Triple(Color(0xFFB45309), Color(0xFFFFFFFF), Color(0xFFFEECC8))
-        AccentPalette.ROSE -> Triple(Color(0xFFBE123C), Color(0xFFFFFFFF), Color(0xFFFDE2E8))
+        AccentPalette.AMBER -> Triple(Color(0xFF9A5B13), Color(0xFFFFFFFF), Color(0xFFF4E4CC))
+        AccentPalette.INDIGO -> Triple(Color(0xFF3B55B5), Color(0xFFFFFFFF), Color(0xFFE2E8FA))
+        AccentPalette.EMERALD -> Triple(Color(0xFF1F6E57), Color(0xFFFFFFFF), Color(0xFFD9EFE7))
+        AccentPalette.ROSE -> Triple(Color(0xFFA62646), Color(0xFFFFFFFF), Color(0xFFF9DFE6))
     }
     val (brk, onBrk, brkDim) = if (accent == AccentPalette.EMERALD) {
-        Triple(Color(0xFF0369A1), Color(0xFFFFFFFF), Color(0xFFDCF2FE))
+        Triple(Color(0xFF1E5F8A), Color(0xFFFFFFFF), Color(0xFFDAECF8))
     } else {
-        Triple(Color(0xFF15803D), Color(0xFFFFFFFF), Color(0xFFDCFCE7))
+        Triple(Color(0xFF2E6A47), Color(0xFFFFFFFF), Color(0xFFDCEEE2))
     }
     val (warn, onWarn, warnDim) = if (accent == AccentPalette.AMBER) {
-        Triple(Color(0xFF1D4ED8), Color(0xFFFFFFFF), Color(0xFFDBEAFE))
+        Triple(Color(0xFF2C5B8C), Color(0xFFFFFFFF), Color(0xFFDEEAF6))
     } else {
-        Triple(Color(0xFFB45309), Color(0xFFFFFFFF), Color(0xFFFEF3C7))
+        Triple(Color(0xFF9A5B13), Color(0xFFFFFFFF), Color(0xFFF4E4CC))
     }
     StudyPalette(
         isDark = false,
-        canvas = Color(0xFFF5F7FB),
-        surface = Color(0xFFFFFFFF),
-        surfaceElevated = Color(0xFFEDF1F8),
-        surfaceMuted = Color(0xFFE1E7F2),
-        borderSubtle = Color(0xFFD2DAE8),
-        textPrimary = Color(0xFF111827),
-        textSecondary = Color(0xFF475569),
-        textMuted = Color(0xFF56657B),
+        canvas = Color(0xFFF6F1E7),
+        fullScreenBlack = Color(0xFF11100E),
+        fullScreenOnBlackPrimary = Color(0xFFF3EFE6),
+        fullScreenOnBlackMuted = Color(0xFFA1988B),
+        surface = Color(0xFFFBF8F2),
+        surfaceElevated = Color(0xFFEFE8DC),
+        surfaceMuted = Color(0xFFE5DDD0),
+        borderSubtle = Color(0xFFD8CFC0),
+        textPrimary = Color(0xFF1D1A16),
+        textSecondary = Color(0xFF4D463D),
+        textMuted = Color(0xFF5D554B),
         focusAccent = focus,
         onFocusAccent = onFocus,
         focusAccentDim = focusDim,
@@ -128,17 +150,20 @@ fun buildStudyPalette(
         warningAccent = warn,
         onWarningAccent = onWarn,
         warningAccentDim = warnDim,
-        dangerAccent = Color(0xFFDC2626),
+        dangerAccent = Color(0xFFB82924),
         onDangerAccent = Color(0xFFFFFFFF),
     )
 }
 
 private val LocalStudyPalette = staticCompositionLocalOf {
-    buildStudyPalette(isDark = true, accent = AccentPalette.INDIGO)
+    buildStudyPalette(isDark = true, accent = AccentPalette.AMBER)
 }
 
 object StudyColors {
     val Canvas: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.canvas
+    val FullScreenBlack: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.fullScreenBlack
+    val FullScreenOnBlackPrimary: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.fullScreenOnBlackPrimary
+    val FullScreenOnBlackMuted: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.fullScreenOnBlackMuted
     val Surface: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.surface
     val SurfaceElevated: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.surfaceElevated
     val SurfaceMuted: Color @Composable @ReadOnlyComposable get() = LocalStudyPalette.current.surfaceMuted
@@ -168,15 +193,18 @@ object StudyColors {
 
 private val StudyTypography = Typography(
     displayLarge = TextStyle(
-        fontSize = 56.sp,
-        lineHeight = 62.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-1.5).sp,
+        fontFamily = ReadingRoomClockFontFamily,
+        fontSize = 72.sp,
+        lineHeight = 78.sp,
+        fontWeight = FontWeight.Normal,
+        letterSpacing = (-1.0).sp,
+        fontFeatureSettings = "tnum",
     ),
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = ReadingRoomClockFontFamily,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        fontWeight = FontWeight.Medium,
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
@@ -198,7 +226,7 @@ private val StudyTypography = Typography(
 @Composable
 fun StudyTimerTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
-    accentPalette: AccentPalette = AccentPalette.INDIGO,
+    accentPalette: AccentPalette = AccentPalette.AMBER,
     content: @Composable () -> Unit,
 ) {
     val isDark = themeMode.resolvesToDark(isSystemInDarkTheme())

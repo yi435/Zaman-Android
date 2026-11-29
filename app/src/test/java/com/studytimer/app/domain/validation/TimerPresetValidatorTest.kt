@@ -166,4 +166,38 @@ class TimerPresetValidatorTest {
         val afterPresetDeleted = withPresetActive.copy(presets = emptyList())
         assertEquals(20L * 60_000L, afterPresetDeleted.effectivePolicy.focusDurationMs)
     }
+
+    @Test
+    fun oneSessionOverrideChangesEffectiveConfigWithoutMutatingBaseOrSavedPreset() {
+        val savedPreset = TimerPreset(
+            id = "deep",
+            name = "Deep Work",
+            config = TimerConfig(focusMinutes = 50, shortBreakMinutes = 10, longBreakMinutes = 20, longBreakInterval = 3),
+        )
+        val snapshot = TimerPreferencesSnapshot(
+            baseConfig = TimerConfig.CLASSIC_DEFAULT,
+            presets = listOf(savedPreset),
+            activePresetId = "deep",
+        )
+        val oneSession = TimerConfig(
+            focusMinutes = 40,
+            shortBreakMinutes = 5,
+            longBreakMinutes = 15,
+            longBreakInterval = 4,
+            customCountdownMinutes = 18,
+        )
+        val withOverride = snapshot.withOneSessionOverride(oneSession)
+        assertEquals(40, withOverride.effectiveConfig.focusMinutes)
+        assertEquals(18, withOverride.effectiveConfig.customCountdownMinutes)
+        assertEquals(true, withOverride.hasOneSessionOverride)
+        // Base config and saved preset remain completely untouched
+        assertEquals(25, withOverride.baseConfig.focusMinutes)
+        assertEquals(50, withOverride.presets.single().config.focusMinutes)
+        assertEquals("deep", withOverride.activePresetId)
+
+        // Clearing override restores the saved preset cleanly
+        val cleared = withOverride.withOneSessionOverride(null)
+        assertEquals(false, cleared.hasOneSessionOverride)
+        assertEquals(50, cleared.effectiveConfig.focusMinutes)
+    }
 }

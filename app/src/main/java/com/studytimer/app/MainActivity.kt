@@ -13,7 +13,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
             val activeTimerState by app.timerRepository.activeTimerStateFlow
                 .collectAsStateWithLifecycle(initialValue = ActiveTimerState.initial())
+            var isFullScreenClock by rememberSaveable { mutableStateOf(false) }
 
             val systemDark = isSystemInDarkTheme()
             val isDark = appearance.themeMode.resolvesToDark(systemDark)
@@ -54,8 +59,22 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = barStyle,
                 )
                 window.decorView.setBackgroundColor(
-                    if (isDark) 0xFF0E1015.toInt() else 0xFFF5F7FB.toInt()
+                    if (isDark) 0xFF11100E.toInt() else 0xFFF6F1E7.toInt()
                 )
+            }
+
+            DisposableEffect(isFullScreenClock) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (isFullScreenClock) {
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
+                onDispose {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                }
             }
 
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -97,6 +116,8 @@ class MainActivity : ComponentActivity() {
                     studyHistoryRepository = app.studyHistoryRepository,
                     weeklyGoalCalculator = app.weeklyGoalProgressCalculator,
                     studyCompanionProvider = app.studyCompanionProvider,
+                    isFullScreenClock = isFullScreenClock,
+                    onFullScreenClockChange = { isFullScreenClock = it },
                 )
             }
         }

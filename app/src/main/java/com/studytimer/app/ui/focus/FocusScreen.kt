@@ -4,9 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,31 +20,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.ui.text.style.TextOverflow
-import com.studytimer.app.domain.model.Subject
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -48,20 +52,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,28 +76,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.RecoveryNotice
+import com.studytimer.app.domain.model.Subject
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
 import com.studytimer.app.domain.model.TimerStatus
+import com.studytimer.app.ui.theme.ReadingRoomClockFontFamily
 import com.studytimer.app.ui.theme.StudyColors
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusScreen(
     uiState: FocusUiState,
+    isFullScreen: Boolean,
+    onToggleFullScreen: (Boolean) -> Unit,
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -101,7 +115,22 @@ fun FocusScreen(
     onStopCycle: () -> Unit,
     onSelectMode: (TimerMode) -> Unit,
     onSelectPreset: (String?) -> Unit,
-    onAdjustCustomCountdown: (Int) -> Unit,
+    onStartOpenBreak: (Int) -> Unit,
+    onClearOneSessionOverride: () -> Unit,
+    onSaveInlinePomodoro: (
+        scope: InlineEditScope,
+        presetNameText: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        onResult: (errorSummary: String?) -> Unit,
+    ) -> Unit,
+    onSaveInlineCountdown: (
+        scope: InlineEditScope,
+        countdownMinutesText: String,
+        onResult: (errorSummary: String?) -> Unit,
+    ) -> Unit,
     onDismissRecoveryNotice: () -> Unit,
     onDismissExactAlarmBanner: () -> Unit,
     onSaveDraft: (completionId: String, subjectId: String?, topic: String, notes: String) -> Unit,
@@ -111,294 +140,837 @@ fun FocusScreen(
     val context = LocalContext.current
     val display = uiState.display
     val isBreakPhase = display.phase == TimerPhase.SHORT_BREAK || display.phase == TimerPhase.LONG_BREAK
-    val accent = when (display.phase) {
-        TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> StudyColors.BreakAccent
-        else -> if (display.status == TimerStatus.PAUSED) StudyColors.WarningAccent else StudyColors.FocusAccent
+    val isOpenEndedBreak = display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.SHORT_BREAK
+    val isCountUpDisplay = display.phase == TimerPhase.STOPWATCH
+
+    val accent = when {
+        isBreakPhase -> StudyColors.BreakAccent
+        display.status == TimerStatus.PAUSED -> StudyColors.WarningAccent
+        else -> StudyColors.FocusAccent
     }
-    val onAccent = when (display.phase) {
-        TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> StudyColors.OnBreakAccent
-        else -> if (display.status == TimerStatus.PAUSED) StudyColors.OnWarningAccent else StudyColors.OnFocusAccent
+    val onAccent = when {
+        isBreakPhase -> StudyColors.OnBreakAccent
+        display.status == TimerStatus.PAUSED -> StudyColors.OnWarningAccent
+        else -> StudyColors.OnFocusAccent
     }
 
     var draftSheetDismissedForId by remember { mutableStateOf<String?>(null) }
     val activeDraft = uiState.pendingDrafts.firstOrNull()
     val showDraftSheet = activeDraft != null && draftSheetDismissedForId != activeDraft.completionId
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(StudyColors.Canvas)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Mode switcher
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            val modes = listOf(
-                TimerMode.POMODORO to "Pomodoro",
-                TimerMode.CUSTOM_COUNTDOWN to "Countdown",
-                TimerMode.STOPWATCH to "Stopwatch",
-            )
-            modes.forEachIndexed { index, (mode, label) ->
-                SegmentedButton(
-                    selected = display.mode == mode,
-                    onClick = { onSelectMode(mode) },
-                    enabled = uiState.isModeSwitchAllowed || display.mode == mode,
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = StudyColors.SurfaceElevated,
-                        activeContentColor = StudyColors.TextPrimary,
-                        inactiveContainerColor = StudyColors.Surface,
-                        inactiveContentColor = StudyColors.TextSecondary,
-                        disabledActiveContainerColor = StudyColors.SurfaceElevated,
-                        disabledActiveContentColor = StudyColors.TextPrimary,
-                        disabledInactiveContainerColor = StudyColors.Surface,
-                        disabledInactiveContentColor = StudyColors.TextMuted.copy(alpha = 0.55f),
-                        activeBorderColor = StudyColors.BorderSubtle,
-                        inactiveBorderColor = StudyColors.BorderSubtle,
-                        disabledActiveBorderColor = StudyColors.BorderSubtle,
-                        disabledInactiveBorderColor = StudyColors.BorderSubtle.copy(alpha = 0.6f),
-                    ),
-                ) {
-                    Text(text = label, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
+    var showInlinePomodoroSheet by remember { mutableStateOf(false) }
+    var showInlineCountdownSheet by remember { mutableStateOf(false) }
+    var showOpenBreakPicker by remember { mutableStateOf(false) }
+    var fullScreenPureBlack by rememberSaveable { mutableStateOf(false) }
 
-        // Quick preset selector (visible when saved presets exist; Default is always 1-tap available)
-        if (uiState.presets.isNotEmpty() && display.mode != TimerMode.STOPWATCH) {
-            Spacer(modifier = Modifier.height(10.dp))
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val formattedTime = formatDuration(display.displayMs, countUp = isCountUpDisplay)
+
+    if (isFullScreen) {
+        FullScreenClockView(
+            formattedTime = formattedTime,
+            uiState = uiState,
+            isBreakPhase = isBreakPhase,
+            isOpenEndedBreak = isOpenEndedBreak,
+            accent = accent,
+            onAccent = onAccent,
+            pureBlackBackground = fullScreenPureBlack,
+            onTogglePureBlack = { fullScreenPureBlack = !fullScreenPureBlack },
+            onExitFullScreen = { onToggleFullScreen(false) },
+            onStart = onStart,
+            onPause = onPause,
+            onResume = onResume,
+            onFinishEarly = onFinishEarly,
+            onSkipPhase = onSkipPhase,
+            onOpenBreakPicker = { showOpenBreakPicker = true },
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(StudyColors.Canvas),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                item(key = "preset_default") {
-                    val base = uiState.baseConfig
-                    FilterChip(
-                        selected = uiState.activePresetId == null,
-                        onClick = { onSelectPreset(null) },
-                        label = {
-                            Text(
-                                text = "Default (${base.focusMinutes}/${base.shortBreakMinutes}/${base.longBreakMinutes})",
-                                maxLines = 1,
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyColors.FocusAccentDim,
-                            selectedLabelColor = StudyColors.TextPrimary,
-                            containerColor = StudyColors.Surface,
-                            labelColor = StudyColors.TextSecondary,
-                        ),
-                    )
-                }
-                items(uiState.presets, key = { it.id }) { preset ->
-                    FilterChip(
-                        selected = uiState.activePresetId == preset.id,
-                        onClick = { onSelectPreset(preset.id) },
-                        label = {
-                            Text(
-                                text = "${preset.name} (${preset.config.focusMinutes}/${preset.config.shortBreakMinutes})",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 190.dp),
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyColors.FocusAccentDim,
-                            selectedLabelColor = StudyColors.TextPrimary,
-                            containerColor = StudyColors.Surface,
-                            labelColor = StudyColors.TextSecondary,
-                        ),
-                    )
-                }
-            }
-        }
-
-        if (uiState.pendingPolicyAppliesNextPhase) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Current timer keeps its original duration; updated settings apply on the next phase.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = StudyColors.TextMuted,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Clock-skew recovery banner
-        if (display.recoveryNotice == RecoveryNotice.CLOCK_SKEW_PAUSED) {
-            InfoBanner(
-                icon = Icons.Rounded.WarningAmber,
-                tint = StudyColors.WarningAccent,
-                container = StudyColors.WarningAccentDim,
-                text = "Device clock shifted after reboot. Timer paused safely to protect accuracy.",
-                actionLabel = "Dismiss",
-                onAction = onDismissRecoveryNotice,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        // Non-blocking exact alarm affordance
-        if (!uiState.exactAlarmGranted && !uiState.exactAlarmBannerDismissed) {
-            InfoBanner(
-                icon = Icons.Rounded.NotificationsActive,
-                tint = StudyColors.FocusAccent,
-                container = StudyColors.FocusAccentDim,
-                text = "Background alarms are inexact. Allow exact alarms for on-time alerts.",
-                actionLabel = "Allow",
-                onAction = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        }
-                        runCatching { context.startActivity(intent) }
-                    }
-                },
-                onDismiss = onDismissExactAlarmBanner,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        // Pending draft pill if user closed the sheet temporarily
-        if (activeDraft != null && !showDraftSheet) {
-            Surface(
-                onClick = { draftSheetDismissedForId = null },
-                shape = RoundedCornerShape(12.dp),
-                color = StudyColors.SurfaceElevated,
-                border = BorderStroke(1.dp, StudyColors.FocusAccent.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+                // Minimal Reading Room top chrome: understated mode strip + full-screen button
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = "${uiState.pendingDrafts.size} unsaved session draft(s) ready",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextPrimary,
+                    QuietModeRow(
+                        selectedMode = display.mode,
+                        enabled = uiState.isModeSwitchAllowed,
+                        onSelectMode = onSelectMode,
                     )
-                    Text(
-                        text = "Review",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.FocusAccent,
+                    IconButton(
+                        onClick = { onToggleFullScreen(true) },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = "Enter full-screen clock",
+                            tint = StudyColors.TextSecondary,
+                        )
+                    }
+                }
+
+                // Quiet contextual banners (only shown when directly relevant — never on clean count-up Focus)
+                if (display.recoveryNotice == RecoveryNotice.CLOCK_SKEW_PAUSED) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    InfoBanner(
+                        icon = Icons.Rounded.WarningAmber,
+                        tint = StudyColors.WarningAccent,
+                        container = StudyColors.WarningAccentDim,
+                        text = "Device clock shifted after reboot. Timer paused safely.",
+                        actionLabel = "Dismiss",
+                        onAction = onDismissRecoveryNotice,
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Phase label + Pomodoro cycle dots
-        PhaseHeader(
-            phase = display.phase,
-            status = display.status,
-            mode = display.mode,
-            completedInCycle = display.completedFocusCountInCycle,
-            interval = display.longBreakInterval,
-            accent = accent,
-        )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // Timer ring
-        val ringTrackColor = StudyColors.SurfaceElevated
-        Box(
-            modifier = Modifier.size(268.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeWidth = 10.dp.toPx()
-                val inset = strokeWidth / 2f
-                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                val topLeft = Offset(inset, inset)
-
-                drawArc(
-                    color = ringTrackColor,
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
-
-                val sweep = (display.progress.coerceIn(0f, 1f)) * 360f
-                if (sweep > 0.5f) {
-                    drawArc(
-                        color = accent,
-                        startAngle = -90f,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                val needsAlarmPrecision = display.mode != TimerMode.STOPWATCH || isOpenEndedBreak
+                if (needsAlarmPrecision && !uiState.exactAlarmGranted && !uiState.exactAlarmBannerDismissed) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    InfoBanner(
+                        icon = Icons.Rounded.NotificationsActive,
+                        tint = StudyColors.FocusAccent,
+                        container = StudyColors.FocusAccentDim,
+                        text = "Background alarms are inexact. Allow exact alarms for on-time alerts.",
+                        actionLabel = "Allow",
+                        onAction = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                        },
+                        onDismiss = onDismissExactAlarmBanner,
                     )
                 }
-            }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (activeDraft != null && !showDraftSheet) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        onClick = { draftSheetDismissedForId = null },
+                        shape = RoundedCornerShape(12.dp),
+                        color = StudyColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, StudyColors.FocusAccent.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "${uiState.pendingDrafts.size} unsaved session draft(s)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextPrimary,
+                            )
+                            Text(
+                                text = "Review",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StudyColors.FocusAccent,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f, fill = true))
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Quiet phase eyebrow (omitted on fresh idle open-ended Focus for calm emptiness)
+                val showEyebrow = display.mode != TimerMode.STOPWATCH ||
+                    display.status != TimerStatus.IDLE ||
+                    isOpenEndedBreak
+                if (showEyebrow) {
+                    ReadingRoomPhaseEyebrow(
+                        display = display,
+                        isOpenEndedBreak = isOpenEndedBreak,
+                        accumulatedStudyMs = uiState.accumulatedStudyMs,
+                        accent = accent,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                // Authoritative Reading Room Clock Numerals (tappable in Pomodoro/Countdown to edit inline)
+                val canTapClockToEdit = display.mode != TimerMode.STOPWATCH
+                val clockModifier = if (canTapClockToEdit) {
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Edit timer durations",
+                            onClick = {
+                                if (display.mode == TimerMode.POMODORO) {
+                                    showInlinePomodoroSheet = true
+                                } else if (display.mode == TimerMode.CUSTOM_COUNTDOWN) {
+                                    showInlineCountdownSheet = true
+                                }
+                            },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                } else {
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                }
+
                 Text(
-                    text = formatDuration(display.displayMs, countUp = display.mode == TimerMode.STOPWATCH),
+                    text = formattedTime,
                     style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = ReadingRoomClockFontFamily,
+                        fontSize = if (formattedTime.length > 5) 66.sp else 80.sp,
+                        lineHeight = 86.sp,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = StudyColors.TextPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = when (display.status) {
-                        TimerStatus.IDLE -> "Ready"
-                        TimerStatus.RUNNING -> if (display.mode == TimerMode.STOPWATCH) "Counting up" else "In progress"
-                        TimerStatus.PAUSED -> "Paused"
+                    color = if (isBreakPhase) StudyColors.BreakAccent else StudyColors.TextPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = clockModifier.semantics {
+                        contentDescription = "Timer $formattedTime"
                     },
+                )
+
+                // Whisper-thin progress hairline ONLY for countdown / break / Pomodoro (never on count-up Focus)
+                if (!isCountUpDisplay) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    LinearProgressIndicator(
+                        progress = { display.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .width(180.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = accent,
+                        trackColor = StudyColors.SurfaceMuted,
+                        strokeCap = StrokeCap.Round,
+                        drawStopIndicator = {},
+                    )
+                }
+
+                // Inline editable duration pill directly on Pomodoro / Countdown screens
+                if (display.mode == TimerMode.POMODORO) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    val cfg = uiState.effectiveConfig
+                    val sourceTag = when {
+                        uiState.hasOneSessionOverride -> "This session"
+                        uiState.activePresetName != null -> uiState.activePresetName
+                        else -> "Default"
+                    }
+                    InlineConfigTrigger(
+                        primaryText = "${cfg.focusMinutes} / ${cfg.shortBreakMinutes} / ${cfg.longBreakMinutes} min",
+                        secondaryTag = sourceTag,
+                        showClearOverride = uiState.hasOneSessionOverride,
+                        onEditClick = { showInlinePomodoroSheet = true },
+                        onClearOverride = onClearOneSessionOverride,
+                    )
+                } else if (display.mode == TimerMode.CUSTOM_COUNTDOWN) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    val sourceTag = when {
+                        uiState.hasOneSessionOverride -> "This session"
+                        uiState.activePresetName != null -> uiState.activePresetName
+                        else -> "Default"
+                    }
+                    InlineConfigTrigger(
+                        primaryText = "${uiState.customCountdownMinutes} min countdown",
+                        secondaryTag = sourceTag,
+                        showClearOverride = uiState.hasOneSessionOverride,
+                        onEditClick = { showInlineCountdownSheet = true },
+                        onClearOverride = onClearOneSessionOverride,
+                    )
+                }
+
+                if (uiState.pendingPolicyAppliesNextPhase) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Active segment keeps its duration; edits apply on the next phase.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1.15f, fill = true))
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Calm, brief primary & secondary session controls
+                FocusActionControls(
+                    uiState = uiState,
+                    isBreakPhase = isBreakPhase,
+                    isOpenEndedBreak = isOpenEndedBreak,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onStart = onStart,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onReset = onReset,
+                    onFinishEarly = onFinishEarly,
+                    onSkipPhase = onSkipPhase,
+                    onStopCycle = onStopCycle,
+                    onOpenBreakPicker = { showOpenBreakPicker = true },
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+
+    // Inline Pomodoro editor sheet (one-session vs saved preset/default choice)
+    if (showInlinePomodoroSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showInlinePomodoroSheet = false },
+            sheetState = sheetState,
+            containerColor = StudyColors.Surface,
+            contentColor = StudyColors.TextPrimary,
+        ) {
+            InlinePomodoroEditorSheet(
+                uiState = uiState,
+                onSelectPreset = { id ->
+                    onSelectPreset(id)
+                    showInlinePomodoroSheet = false
+                },
+                onSave = { scope, presetName, focusTxt, shortTxt, longTxt, intervalTxt, onErr ->
+                    onSaveInlinePomodoro(scope, presetName, focusTxt, shortTxt, longTxt, intervalTxt) { err ->
+                        if (err == null) {
+                            showInlinePomodoroSheet = false
+                        } else {
+                            onErr(err)
+                        }
+                    }
+                },
+                onDismiss = { showInlinePomodoroSheet = false },
+            )
+        }
+    }
+
+    // Inline Countdown editor sheet (one-session vs saved default/preset choice)
+    if (showInlineCountdownSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showInlineCountdownSheet = false },
+            sheetState = sheetState,
+            containerColor = StudyColors.Surface,
+            contentColor = StudyColors.TextPrimary,
+        ) {
+            InlineCountdownEditorSheet(
+                uiState = uiState,
+                onSave = { scope, minutesText, onErr ->
+                    onSaveInlineCountdown(scope, minutesText) { err ->
+                        if (err == null) {
+                            showInlineCountdownSheet = false
+                        } else {
+                            onErr(err)
+                        }
+                    }
+                },
+                onDismiss = { showInlineCountdownSheet = false },
+            )
+        }
+    }
+
+    // Open-ended Focus manual timed break picker sheet
+    if (showOpenBreakPicker) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showOpenBreakPicker = false },
+            sheetState = sheetState,
+            containerColor = StudyColors.Surface,
+            contentColor = StudyColors.TextPrimary,
+        ) {
+            OpenBreakPickerSheet(
+                defaultBreakMinutes = uiState.effectiveConfig.shortBreakMinutes,
+                onStartBreak = { mins ->
+                    showOpenBreakPicker = false
+                    onStartOpenBreak(mins)
+                },
+                onDismiss = { showOpenBreakPicker = false },
+            )
+        }
+    }
+
+    // Completion draft quick-save sheet (preserved cleanly even from full-screen)
+    if (activeDraft != null && draftSheetDismissedForId != activeDraft.completionId) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { draftSheetDismissedForId = activeDraft.completionId },
+            sheetState = sheetState,
+            containerColor = StudyColors.Surface,
+            contentColor = StudyColors.TextPrimary,
+        ) {
+            CompletionDraftSheetContent(
+                draft = activeDraft,
+                subjects = uiState.subjects,
+                lastSelectedSubjectId = uiState.lastSelectedSubjectId,
+                onSave = { subjectId, topic, notes ->
+                    draftSheetDismissedForId = null
+                    onSaveDraft(activeDraft.completionId, subjectId, topic, notes)
+                },
+                onDiscard = {
+                    draftSheetDismissedForId = null
+                    onDiscardDraft(activeDraft.completionId)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullScreenClockView(
+    formattedTime: String,
+    uiState: FocusUiState,
+    isBreakPhase: Boolean,
+    isOpenEndedBreak: Boolean,
+    accent: Color,
+    onAccent: Color,
+    pureBlackBackground: Boolean,
+    onTogglePureBlack: () -> Unit,
+    onExitFullScreen: () -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onFinishEarly: () -> Unit,
+    onSkipPhase: () -> Unit,
+    onOpenBreakPicker: () -> Unit,
+) {
+    val display = uiState.display
+    var controlsVisible by remember { mutableStateOf(false) }
+    var showEntryHint by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        delay(2_600L)
+        showEntryHint = false
+    }
+
+    LaunchedEffect(controlsVisible, display.status) {
+        if (controlsVisible && display.status == TimerStatus.RUNNING) {
+            delay(4_000L)
+            controlsVisible = false
+        }
+    }
+
+    val bgColor = if (pureBlackBackground) StudyColors.FullScreenBlack else StudyColors.Canvas
+    val clockColor = when {
+        pureBlackBackground && isBreakPhase -> StudyColors.BreakAccent
+        pureBlackBackground -> StudyColors.FullScreenOnBlackPrimary
+        isBreakPhase -> StudyColors.BreakAccent
+        else -> StudyColors.TextPrimary
+    }
+    val subTextColor = if (pureBlackBackground) StudyColors.FullScreenOnBlackMuted else StudyColors.TextSecondary
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = if (controlsVisible) "Hide clock controls" else "Show clock controls",
+                onClick = {
+                    showEntryHint = false
+                    controlsVisible = !controlsVisible
+                },
+            )
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+    ) {
+        // Pure unobstructed large Reading Room numerals centered on screen (zero decorative chrome)
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (isBreakPhase) {
+                Text(
+                    text = if (isOpenEndedBreak) "Break" else if (display.phase == TimerPhase.LONG_BREAK) "Long Break" else "Short Break",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudyColors.BreakAccent,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Text(
+                text = formattedTime,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = ReadingRoomClockFontFamily,
+                    fontSize = if (formattedTime.length > 5) 78.sp else 104.sp,
+                    lineHeight = 110.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = clockColor,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.semantics {
+                    contentDescription = "Full-screen timer $formattedTime"
+                },
+            )
+            if (display.status == TimerStatus.PAUSED) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Paused",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = StudyColors.TextSecondary,
+                    color = subTextColor,
                 )
             }
         }
 
-        // Custom countdown duration adjuster (IDLE only)
-        if (display.mode == TimerMode.CUSTOM_COUNTDOWN && display.status == TimerStatus.IDLE) {
-            Spacer(modifier = Modifier.height(18.dp))
+        // Subtle first-entry cue (fades out cleanly)
+        AnimatedVisibility(
+            visible = showEntryHint && !controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Text(
+                text = "Tap anywhere for controls · Back to exit",
+                style = MaterialTheme.typography.bodyMedium,
+                color = subTextColor,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
+
+        // Tap-to-reveal accessible overlay controls
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        onClick = onTogglePureBlack,
+                        shape = RoundedCornerShape(999.dp),
+                        color = StudyColors.Surface.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Contrast,
+                                contentDescription = null,
+                                tint = StudyColors.TextPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (pureBlackBackground) "Warm Canvas" else "Pure Black",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StudyColors.TextPrimary,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onExitFullScreen,
+                        shape = RoundedCornerShape(999.dp),
+                        color = StudyColors.Surface.copy(alpha = 0.88f),
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FullscreenExit,
+                                contentDescription = "Exit full-screen clock",
+                                tint = StudyColors.TextPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Exit",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StudyColors.TextPrimary,
+                            )
+                        }
+                    }
+                }
+
+                // Minimal bottom session controls
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = StudyColors.Surface.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        when (display.status) {
+                            TimerStatus.IDLE -> {
+                                Button(
+                                    onClick = onStart,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accent,
+                                        contentColor = onAccent,
+                                    ),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Start")
+                                }
+                            }
+
+                            TimerStatus.RUNNING -> {
+                                FilledTonalButton(
+                                    onClick = onPause,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Pause")
+                                }
+                            }
+
+                            TimerStatus.PAUSED -> {
+                                Button(
+                                    onClick = onResume,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accent,
+                                        contentColor = onAccent,
+                                    ),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Resume")
+                                }
+                            }
+                        }
+
+                        if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH && display.status != TimerStatus.IDLE) {
+                            OutlinedButton(
+                                onClick = onOpenBreakPicker,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text("Break")
+                            }
+                        }
+
+                        if (isBreakPhase) {
+                            OutlinedButton(
+                                onClick = onSkipPhase,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(if (isOpenEndedBreak) "Back to Focus" else "Skip Break")
+                            }
+                        } else if (display.status != TimerStatus.IDLE) {
+                            OutlinedButton(
+                                onClick = onFinishEarly,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text("Finish")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuietModeRow(
+    selectedMode: TimerMode,
+    enabled: Boolean,
+    onSelectMode: (TimerMode) -> Unit,
+) {
+    val modes = listOf(
+        TimerMode.STOPWATCH to "Focus",
+        TimerMode.POMODORO to "Pomodoro",
+        TimerMode.CUSTOM_COUNTDOWN to "Countdown",
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        modes.forEach { (mode, label) ->
+            val selected = selectedMode == mode
+            val bg = if (selected) StudyColors.SurfaceElevated else Color.Transparent
+            val fg = when {
+                selected -> StudyColors.TextPrimary
+                enabled -> StudyColors.TextMuted
+                else -> StudyColors.TextMuted.copy(alpha = 0.45f)
+            }
+            Surface(
+                onClick = { if (enabled) onSelectMode(mode) },
+                enabled = enabled || selected,
+                shape = RoundedCornerShape(999.dp),
+                color = bg,
+                border = if (selected) BorderStroke(1.dp, StudyColors.BorderSubtle) else null,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = fg,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingRoomPhaseEyebrow(
+    display: com.studytimer.app.domain.timer.TimerDisplayState,
+    isOpenEndedBreak: Boolean,
+    accumulatedStudyMs: Long,
+    accent: Color,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val label = when {
+            isOpenEndedBreak -> "Break · Focus paused at ${formatDuration(accumulatedStudyMs, countUp = true)}"
+            display.mode == TimerMode.STOPWATCH && display.status == TimerStatus.RUNNING -> "Focusing"
+            display.mode == TimerMode.STOPWATCH && display.status == TimerStatus.PAUSED -> "Paused"
+            display.phase == TimerPhase.SHORT_BREAK -> "Short Break"
+            display.phase == TimerPhase.LONG_BREAK -> "Long Break"
+            display.phase == TimerPhase.CUSTOM_COUNTDOWN -> when (display.status) {
+                TimerStatus.IDLE -> "Countdown"
+                TimerStatus.RUNNING -> "Counting down"
+                TimerStatus.PAUSED -> "Paused"
+            }
+            else -> when (display.status) {
+                TimerStatus.IDLE -> "Pomodoro Focus"
+                TimerStatus.RUNNING -> "Focusing"
+                TimerStatus.PAUSED -> "Paused"
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (display.phase == TimerPhase.SHORT_BREAK || display.phase == TimerPhase.LONG_BREAK) accent else StudyColors.TextSecondary,
+        )
+
+        if (display.mode == TimerMode.POMODORO) {
+            val dotCount = display.longBreakInterval.coerceIn(1, 8)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(dotCount) { idx ->
+                    val filled = idx < display.completedFocusCountInCycle
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (filled) StudyColors.FocusAccent else StudyColors.SurfaceMuted)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineConfigTrigger(
+    primaryText: String,
+    secondaryTag: String,
+    showClearOverride: Boolean,
+    onEditClick: () -> Unit,
+    onClearOverride: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            onClick = onEditClick,
+            shape = RoundedCornerShape(999.dp),
+            color = StudyColors.Surface,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+        ) {
             Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
-                    onClick = { onAdjustCustomCountdown(-5) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) { Text("-5m") }
-                IconButton(onClick = { onAdjustCustomCountdown(-1) }) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease 1 minute")
-                }
                 Text(
-                    text = "${uiState.customCountdownMinutes} min",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = primaryText,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     color = StudyColors.TextPrimary,
                 )
-                IconButton(onClick = { onAdjustCustomCountdown(1) }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Increase 1 minute")
-                }
-                OutlinedButton(
-                    onClick = { onAdjustCustomCountdown(5) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) { Text("+5m") }
+                Text(
+                    text = "· $secondaryTag",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 140.dp),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit durations",
+                    tint = StudyColors.FocusAccent,
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
+        if (showClearOverride) {
+            IconButton(
+                onClick = onClearOverride,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Revert one-session duration edit",
+                    tint = StudyColors.TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
 
-        Spacer(modifier = Modifier.height(28.dp))
-
-        // Primary One-Tap CTA
+@Composable
+private fun FocusActionControls(
+    uiState: FocusUiState,
+    isBreakPhase: Boolean,
+    isOpenEndedBreak: Boolean,
+    accent: Color,
+    onAccent: Color,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onReset: () -> Unit,
+    onFinishEarly: () -> Unit,
+    onSkipPhase: () -> Unit,
+    onStopCycle: () -> Unit,
+    onOpenBreakPicker: () -> Unit,
+) {
+    val display = uiState.display
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         when (display.status) {
             TimerStatus.IDLE -> {
                 Button(
                     onClick = onStart,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp),
+                        .height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent,
@@ -411,22 +983,19 @@ fun FocusScreen(
                         text = when (display.phase) {
                             TimerPhase.SHORT_BREAK -> "Start Short Break"
                             TimerPhase.LONG_BREAK -> "Start Long Break"
-                            TimerPhase.STOPWATCH -> "Start Stopwatch"
                             TimerPhase.CUSTOM_COUNTDOWN -> "Start Countdown"
-                            TimerPhase.FOCUS -> "Start Focus"
+                            TimerPhase.STOPWATCH, TimerPhase.FOCUS -> "Start"
                         },
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                 }
 
-                // Secondary controls while IDLE (Skip Break / Stop Cycle)
-                val showSkipBreak = display.mode == TimerMode.POMODORO &&
-                    (display.phase == TimerPhase.SHORT_BREAK || display.phase == TimerPhase.LONG_BREAK)
+                val showSkipBreak = display.mode == TimerMode.POMODORO && isBreakPhase
                 val showStopCycle = display.mode == TimerMode.POMODORO &&
                     (display.completedFocusCountInCycle > 0 || display.phase != TimerPhase.FOCUS)
 
                 if (showSkipBreak || showStopCycle) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -458,58 +1027,111 @@ fun FocusScreen(
             }
 
             TimerStatus.RUNNING -> {
-                Button(
-                    onClick = onPause,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = StudyColors.SurfaceElevated,
-                        contentColor = StudyColors.TextPrimary,
-                    ),
-                ) {
-                    Icon(Icons.Rounded.Pause, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pause", style = MaterialTheme.typography.titleMedium)
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (!isBreakPhase) {
-                        FilledTonalButton(
-                            onClick = onFinishEarly,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (display.mode == TimerMode.STOPWATCH) "Finish" else "Finish Early")
-                        }
-                    }
-                    if (display.mode == TimerMode.POMODORO && isBreakPhase) {
-                        FilledTonalButton(
-                            onClick = onSkipPhase,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Skip Break")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onReset,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
+                if (isOpenEndedBreak) {
+                    Button(
+                        onClick = onSkipPhase,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudyColors.BreakAccent,
+                            contentColor = StudyColors.OnBreakAccent,
+                        ),
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset")
+                        Icon(Icons.Rounded.SkipNext, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Back to Focus", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onPause,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pause Break")
+                        }
+                        OutlinedButton(
+                            onClick = onReset,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reset")
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onPause,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudyColors.SurfaceElevated,
+                            contentColor = StudyColors.TextPrimary,
+                        ),
+                    ) {
+                        Icon(Icons.Rounded.Pause, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Pause", style = MaterialTheme.typography.titleMedium)
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH) {
+                            OutlinedButton(
+                                onClick = onOpenBreakPicker,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Break", maxLines = 1)
+                            }
+                        }
+                        if (!isBreakPhase) {
+                            FilledTonalButton(
+                                onClick = onFinishEarly,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(if (display.mode == TimerMode.STOPWATCH) "Finish" else "Finish Early", maxLines = 1)
+                            }
+                        }
+                        if (display.mode == TimerMode.POMODORO && isBreakPhase) {
+                            FilledTonalButton(
+                                onClick = onSkipPhase,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Skip Break", maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onReset,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Reset", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -519,7 +1141,7 @@ fun FocusScreen(
                     onClick = onResume,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp),
+                        .height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent,
@@ -528,35 +1150,49 @@ fun FocusScreen(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Resume", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        text = if (isOpenEndedBreak) "Resume Break" else "Resume",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH) {
+                        OutlinedButton(
+                            onClick = onOpenBreakPicker,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Break", maxLines = 1)
+                        }
+                    }
                     if (!isBreakPhase) {
                         FilledTonalButton(
                             onClick = onFinishEarly,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (display.mode == TimerMode.STOPWATCH) "Finish" else "Finish Early")
+                            Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(if (display.mode == TimerMode.STOPWATCH) "Finish" else "Finish Early", maxLines = 1)
                         }
                     }
-                    if (display.mode == TimerMode.POMODORO && isBreakPhase) {
+                    if (isBreakPhase) {
                         FilledTonalButton(
                             onClick = onSkipPhase,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Skip Break")
+                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(if (isOpenEndedBreak) "Back to Focus" else "Skip Break", maxLines = 1)
                         }
                     }
                     OutlinedButton(
@@ -564,14 +1200,14 @@ fun FocusScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset")
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Reset", maxLines = 1)
                     }
                 }
 
                 if (display.mode == TimerMode.POMODORO) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     TextButton(onClick = onStopCycle) {
                         Text("Stop & Reset Pomodoro Cycle", color = StudyColors.TextSecondary)
                     }
@@ -579,95 +1215,518 @@ fun FocusScreen(
             }
         }
     }
+}
 
-    if (activeDraft != null && draftSheetDismissedForId != activeDraft.completionId) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { draftSheetDismissedForId = activeDraft.completionId },
-            sheetState = sheetState,
-            containerColor = StudyColors.Surface,
-            contentColor = StudyColors.TextPrimary,
-        ) {
-            CompletionDraftSheetContent(
-                draft = activeDraft,
-                subjects = uiState.subjects,
-                lastSelectedSubjectId = uiState.lastSelectedSubjectId,
-                onSave = { subjectId, topic, notes ->
-                    draftSheetDismissedForId = null
-                    onSaveDraft(activeDraft.completionId, subjectId, topic, notes)
-                },
-                onDiscard = {
-                    draftSheetDismissedForId = null
-                    onDiscardDraft(activeDraft.completionId)
-                },
+@Composable
+private fun InlinePomodoroEditorSheet(
+    uiState: FocusUiState,
+    onSelectPreset: (String?) -> Unit,
+    onSave: (
+        scope: InlineEditScope,
+        presetNameText: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        onError: (String) -> Unit,
+    ) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cfg = uiState.effectiveConfig
+    var focusText by rememberSaveable { mutableStateOf(cfg.focusMinutes.toString()) }
+    var shortText by rememberSaveable { mutableStateOf(cfg.shortBreakMinutes.toString()) }
+    var longText by rememberSaveable { mutableStateOf(cfg.longBreakMinutes.toString()) }
+    var intervalText by rememberSaveable { mutableStateOf(cfg.longBreakInterval.toString()) }
+    var scope by rememberSaveable { mutableStateOf(InlineEditScope.ONE_SESSION_ONLY) }
+    var newPresetName by rememberSaveable { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val quickRhythms = remember {
+        listOf(
+            Triple("25 / 5", 25, 5) to 15,
+            Triple("50 / 5", 50, 5) to 15,
+            Triple("50 / 10", 50, 10) to 20,
+            Triple("1 / 1 (QA)", 1, 1) to 3,
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Pomodoro Timing",
+            style = MaterialTheme.typography.headlineSmall,
+            color = StudyColors.TextPrimary,
+        )
+
+        if (uiState.display.status != TimerStatus.IDLE) {
+            Text(
+                text = "Your active timer will keep its current duration; changes apply on the next phase.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = StudyColors.TextMuted,
             )
+        }
+
+        // Quick saved preset switcher when presets exist
+        if (uiState.presets.isNotEmpty()) {
+            Text("Saved presets", style = MaterialTheme.typography.labelLarge, color = StudyColors.TextSecondary)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "inline_preset_default") {
+                    FilterChip(
+                        selected = uiState.activePresetId == null && !uiState.hasOneSessionOverride,
+                        onClick = { onSelectPreset(null) },
+                        label = {
+                            Text("Default (${uiState.baseConfig.focusMinutes}/${uiState.baseConfig.shortBreakMinutes})")
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+                items(uiState.presets, key = { it.id }) { preset ->
+                    FilterChip(
+                        selected = uiState.activePresetId == preset.id && !uiState.hasOneSessionOverride,
+                        onClick = { onSelectPreset(preset.id) },
+                        label = {
+                            Text(
+                                text = "${preset.name} (${preset.config.focusMinutes}/${preset.config.shortBreakMinutes})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Quick rhythm chips
+        Text("Quick rhythm", style = MaterialTheme.typography.labelLarge, color = StudyColors.TextSecondary)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(quickRhythms, key = { it.first.first }) { (triple, longMin) ->
+                val (label, fMin, sMin) = triple
+                FilterChip(
+                    selected = focusText == fMin.toString() && shortText == sMin.toString(),
+                    onClick = {
+                        focusText = fMin.toString()
+                        shortText = sMin.toString()
+                        longText = longMin.toString()
+                        errorMessage = null
+                    },
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedTextField(
+                value = focusText,
+                onValueChange = { focusText = it.filter(Char::isDigit); errorMessage = null },
+                label = { Text("Focus (m)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = shortText,
+                onValueChange = { shortText = it.filter(Char::isDigit); errorMessage = null },
+                label = { Text("Short (m)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedTextField(
+                value = longText,
+                onValueChange = { longText = it.filter(Char::isDigit); errorMessage = null },
+                label = { Text("Long (m)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = intervalText,
+                onValueChange = { intervalText = it.filter(Char::isDigit); errorMessage = null },
+                label = { Text("Every N") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        HorizontalDivider(color = StudyColors.BorderSubtle)
+
+        Text(
+            text = "Apply changes to",
+            style = MaterialTheme.typography.labelLarge,
+            color = StudyColors.TextSecondary,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "scope_one") {
+                FilterChip(
+                    selected = scope == InlineEditScope.ONE_SESSION_ONLY,
+                    onClick = { scope = InlineEditScope.ONE_SESSION_ONLY; errorMessage = null },
+                    label = { Text("This session only") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+            item(key = "scope_default") {
+                FilterChip(
+                    selected = scope == InlineEditScope.SAVE_TO_DEFAULT,
+                    onClick = { scope = InlineEditScope.SAVE_TO_DEFAULT; errorMessage = null },
+                    label = { Text("Save as Default") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+            if (uiState.activePresetId != null && uiState.activePresetName != null) {
+                item(key = "scope_update_preset") {
+                    FilterChip(
+                        selected = scope == InlineEditScope.UPDATE_ACTIVE_PRESET,
+                        onClick = { scope = InlineEditScope.UPDATE_ACTIVE_PRESET; errorMessage = null },
+                        label = {
+                            Text(
+                                text = "Update ${uiState.activePresetName}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 160.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+            item(key = "scope_new_preset") {
+                FilterChip(
+                    selected = scope == InlineEditScope.SAVE_AS_NEW_PRESET,
+                    onClick = { scope = InlineEditScope.SAVE_AS_NEW_PRESET; errorMessage = null },
+                    label = { Text("New Preset") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+        }
+
+        val scopeExplanation = when (scope) {
+            InlineEditScope.ONE_SESSION_ONLY -> "Keeps your saved Default and presets untouched."
+            InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default Pomodoro timing."
+            InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites saved preset \"${uiState.activePresetName ?: ""}\"."
+            InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
+        }
+        Text(text = scopeExplanation, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextMuted)
+
+        if (scope == InlineEditScope.SAVE_AS_NEW_PRESET) {
+            OutlinedTextField(
+                value = newPresetName,
+                onValueChange = { newPresetName = it; errorMessage = null },
+                label = { Text("Preset name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        errorMessage?.let { err ->
+            Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("Cancel")
+            }
+            Button(
+                onClick = {
+                    onSave(scope, newPresetName, focusText, shortText, longText, intervalText) { err ->
+                        errorMessage = err
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.FocusAccent,
+                    contentColor = StudyColors.OnFocusAccent,
+                ),
+            ) {
+                Text("Apply", fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
 
 @Composable
-private fun PhaseHeader(
-    phase: TimerPhase,
-    status: TimerStatus,
-    mode: TimerMode,
-    completedInCycle: Int,
-    interval: Int,
-    accent: Color,
+private fun InlineCountdownEditorSheet(
+    uiState: FocusUiState,
+    onSave: (
+        scope: InlineEditScope,
+        minutesText: String,
+        onError: (String) -> Unit,
+    ) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = accent.copy(alpha = 0.14f),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-        ) {
+    var minutesText by rememberSaveable { mutableStateOf(uiState.customCountdownMinutes.toString()) }
+    var scope by rememberSaveable { mutableStateOf(InlineEditScope.ONE_SESSION_ONLY) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val quickMinutes = remember { listOf(1, 15, 25, 30, 45, 60, 90) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Countdown Duration",
+            style = MaterialTheme.typography.headlineSmall,
+            color = StudyColors.TextPrimary,
+        )
+
+        if (uiState.display.status != TimerStatus.IDLE) {
             Text(
-                text = when (phase) {
-                    TimerPhase.FOCUS -> "POMODORO FOCUS"
-                    TimerPhase.SHORT_BREAK -> "SHORT BREAK"
-                    TimerPhase.LONG_BREAK -> "LONG BREAK"
-                    TimerPhase.CUSTOM_COUNTDOWN -> "CUSTOM COUNTDOWN"
-                    TimerPhase.STOPWATCH -> "STOPWATCH"
-                },
-                style = MaterialTheme.typography.labelLarge.copy(
-                    letterSpacing = 1.sp,
-                    fontSize = 12.sp,
-                ),
-                color = accent,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                text = "Your active countdown keeps its current duration; edits apply to the next countdown.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = StudyColors.TextMuted,
             )
         }
 
-        if (mode == TimerMode.POMODORO) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val filledCount = (completedInCycle % interval).let { rem ->
-                    if (rem == 0 && completedInCycle > 0 && phase == TimerPhase.LONG_BREAK) interval else rem
-                }
-                repeat(interval) { index ->
-                    val isFilled = index < filledCount
-                    val isCurrent = index == filledCount && phase == TimerPhase.FOCUS && status != TimerStatus.IDLE
-                    Box(
-                        modifier = Modifier
-                            .size(if (isCurrent) 10.dp else 8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isFilled -> StudyColors.FocusAccent
-                                    isCurrent -> StudyColors.TextPrimary
-                                    else -> StudyColors.SurfaceMuted
-                                }
-                            )
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "$completedInCycle completed",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StudyColors.TextMuted,
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(quickMinutes, key = { it }) { mins ->
+                FilterChip(
+                    selected = minutesText == mins.toString(),
+                    onClick = { minutesText = mins.toString(); errorMessage = null },
+                    label = { Text("${mins}m") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
                 )
+            }
+        }
+
+        OutlinedTextField(
+            value = minutesText,
+            onValueChange = { minutesText = it.filter(Char::isDigit); errorMessage = null },
+            label = { Text("Minutes (1–240)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Text(
+            text = "Apply changes to",
+            style = MaterialTheme.typography.labelLarge,
+            color = StudyColors.TextSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = scope == InlineEditScope.ONE_SESSION_ONLY,
+                onClick = { scope = InlineEditScope.ONE_SESSION_ONLY },
+                label = { Text("This session only") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = StudyColors.FocusAccentDim,
+                    selectedLabelColor = StudyColors.TextPrimary,
+                    containerColor = StudyColors.SurfaceElevated,
+                    labelColor = StudyColors.TextSecondary,
+                ),
+            )
+            FilterChip(
+                selected = scope == InlineEditScope.SAVE_TO_DEFAULT,
+                onClick = { scope = InlineEditScope.SAVE_TO_DEFAULT },
+                label = { Text("Save as Default") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = StudyColors.FocusAccentDim,
+                    selectedLabelColor = StudyColors.TextPrimary,
+                    containerColor = StudyColors.SurfaceElevated,
+                    labelColor = StudyColors.TextSecondary,
+                ),
+            )
+        }
+
+        Text(
+            text = if (scope == InlineEditScope.ONE_SESSION_ONLY) {
+                "Reverts automatically after this countdown without changing your saved default."
+            } else {
+                "Updates your app-wide default countdown duration."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = StudyColors.TextMuted,
+        )
+
+        errorMessage?.let { err ->
+            Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("Cancel")
+            }
+            Button(
+                onClick = {
+                    onSave(scope, minutesText) { err -> errorMessage = err }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.FocusAccent,
+                    contentColor = StudyColors.OnFocusAccent,
+                ),
+            ) {
+                Text("Apply", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenBreakPickerSheet(
+    defaultBreakMinutes: Int,
+    onStartBreak: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var minutesText by rememberSaveable { mutableStateOf(defaultBreakMinutes.coerceIn(1, 60).toString()) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val options = remember { listOf(1, 5, 10, 15, 20) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Take a Timed Break",
+            style = MaterialTheme.typography.headlineSmall,
+            color = StudyColors.TextPrimary,
+        )
+        Text(
+            text = "Pauses your open-ended Focus time while the break counts down. Break minutes are never added to your saved study duration.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = StudyColors.TextSecondary,
+        )
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(options, key = { it }) { mins ->
+                FilterChip(
+                    selected = minutesText == mins.toString(),
+                    onClick = { minutesText = mins.toString(); errorText = null },
+                    label = { Text("${mins}m") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.BreakAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = minutesText,
+            onValueChange = { minutesText = it.filter(Char::isDigit); errorText = null },
+            label = { Text("Break minutes (1–60)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        errorText?.let { err ->
+            Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("Cancel")
+            }
+            Button(
+                onClick = {
+                    val mins = minutesText.toIntOrNull()
+                    if (mins == null || mins !in 1..60) {
+                        errorText = "Enter a break between 1 and 60 minutes."
+                    } else {
+                        onStartBreak(mins)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.BreakAccent,
+                    contentColor = StudyColors.OnBreakAccent,
+                ),
+            ) {
+                Text("Start Break", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -684,7 +1743,7 @@ private fun InfoBanner(
     onDismiss: (() -> Unit)? = null,
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = container,
         border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
@@ -693,7 +1752,7 @@ private fun InfoBanner(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = text,
@@ -701,7 +1760,7 @@ private fun InfoBanner(
                 color = StudyColors.TextPrimary,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onAction) {
+            TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text(actionLabel, color = tint, fontWeight = FontWeight.SemiBold)
             }
             if (onDismiss != null) {
@@ -726,26 +1785,14 @@ private fun CompletionDraftSheetContent(
     onSave: (subjectId: String?, topic: String, notes: String) -> Unit,
     onDiscard: () -> Unit,
 ) {
-    val validRecentId = remember(subjects, lastSelectedSubjectId) {
+    val defaultSubjectId = remember(draft.completionId, subjects, lastSelectedSubjectId) {
         lastSelectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
     }
-    var selectedSubjectId by rememberSaveable(draft.completionId) {
-        mutableStateOf(validRecentId)
-    }
-    // Keep selection valid if a subject was removed while sheet is open.
-    val effectiveSubjectId = selectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
-    val orderedSubjects = remember(subjects, validRecentId) {
-        if (validRecentId == null) {
-            subjects
-        } else {
-            val recent = subjects.firstOrNull { it.id == validRecentId }
-            val rest = subjects.filterNot { it.id == validRecentId }
-            if (recent != null) listOf(recent) + rest else subjects
-        }
-    }
-
+    var selectedSubjectId by rememberSaveable(draft.completionId) { mutableStateOf(defaultSubjectId) }
     var topic by rememberSaveable(draft.completionId) { mutableStateOf("") }
     var notes by rememberSaveable(draft.completionId) { mutableStateOf("") }
+
+    val effectiveSubjectId = selectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
 
     Column(
         modifier = Modifier
@@ -754,78 +1801,84 @@ private fun CompletionDraftSheetContent(
             .imePadding()
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        val statusLabel = when (draft.completionStatus) {
-            CompletionStatus.COMPLETED -> "Session completed"
-            CompletionStatus.FINISHED_EARLY -> "Finished early"
-        }
         Text(
-            text = statusLabel,
+            text = when (draft.completionStatus) {
+                CompletionStatus.COMPLETED -> "Session Complete"
+                CompletionStatus.FINISHED_EARLY -> "Session Finished Early"
+            },
             style = MaterialTheme.typography.headlineSmall,
             color = StudyColors.TextPrimary,
         )
-        Spacer(modifier = Modifier.height(4.dp))
+
         Text(
-            text = "${draft.mode.name.replace('_', ' ')} • ${formatDuration(draft.actualDurationMs, countUp = true)}",
+            text = "Recorded ${formatDuration(draft.actualDurationMs, countUp = true)} (${
+                when (draft.mode) {
+                    TimerMode.POMODORO -> "Pomodoro"
+                    TimerMode.CUSTOM_COUNTDOWN -> "Countdown"
+                    TimerMode.STOPWATCH -> "Focus"
+                }
+            }). Save directly or add optional details.",
             style = MaterialTheme.typography.bodyMedium,
-            color = StudyColors.FocusAccent,
+            color = StudyColors.TextSecondary,
         )
 
-        if (orderedSubjects.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Subject (optional)",
-                style = MaterialTheme.typography.labelLarge,
-                color = StudyColors.TextSecondary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                item(key = "none") {
-                    FilterChip(
-                        selected = effectiveSubjectId == null,
-                        onClick = { selectedSubjectId = null },
-                        label = { Text("None", maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyColors.FocusAccentDim,
-                            selectedLabelColor = StudyColors.TextPrimary,
-                        ),
-                    )
-                }
-                items(orderedSubjects, key = { it.id }) { subject ->
-                    val isSelected = effectiveSubjectId == subject.id
-                    val isRecent = validRecentId == subject.id
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { selectedSubjectId = subject.id },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(subject.colorHex))
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (isRecent) "${subject.name} (Recent)" else subject.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 190.dp),
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyColors.FocusAccentDim,
-                            selectedLabelColor = StudyColors.TextPrimary,
-                        ),
-                    )
+        if (subjects.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Subject (optional)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudyColors.TextSecondary,
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "draft_subject_none") {
+                        FilterChip(
+                            selected = effectiveSubjectId == null,
+                            onClick = { selectedSubjectId = null },
+                            label = { Text("None", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                                containerColor = StudyColors.SurfaceElevated,
+                                labelColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
+                    items(subjects, key = { it.id }) { subject ->
+                        FilterChip(
+                            selected = effectiveSubjectId == subject.id,
+                            onClick = { selectedSubjectId = subject.id },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(subject.colorHex))
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = subject.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 180.dp),
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                                containerColor = StudyColors.SurfaceElevated,
+                                labelColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         OutlinedTextField(
             value = topic,
@@ -834,7 +1887,7 @@ private fun CompletionDraftSheetContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.height(10.dp))
+
         OutlinedTextField(
             value = notes,
             onValueChange = { notes = it },
@@ -844,26 +1897,20 @@ private fun CompletionDraftSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
-
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedButton(
                 onClick = onDiscard,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp),
+                modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Text("Discard", color = StudyColors.TextSecondary)
+                Text("Discard", color = StudyColors.DangerAccent)
             }
             Button(
                 onClick = { onSave(effectiveSubjectId, topic, notes) },
-                modifier = Modifier
-                    .weight(1.4f)
-                    .height(50.dp),
+                modifier = Modifier.weight(1.4f),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = StudyColors.FocusAccent,
@@ -878,11 +1925,15 @@ private fun CompletionDraftSheetContent(
     }
 }
 
-fun formatDuration(durationMs: Long, countUp: Boolean = false): String {
+private fun formatDuration(durationMs: Long, countUp: Boolean): String {
     val safeMs = durationMs.coerceAtLeast(0L)
-    val totalSeconds = if (countUp) safeMs / 1000L else (safeMs + 999L) / 1000L
-    val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
+    val totalSeconds = if (countUp) {
+        safeMs / 1_000L
+    } else {
+        (safeMs + 999L) / 1_000L
+    }
+    val hours = totalSeconds / 3_600L
+    val minutes = (totalSeconds % 3_600L) / 60L
     val seconds = totalSeconds % 60L
     return if (hours > 0L) {
         String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)

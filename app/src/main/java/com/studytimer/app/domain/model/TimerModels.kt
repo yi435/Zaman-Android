@@ -73,7 +73,7 @@ data class ActiveTimerState(
 ) {
     companion object {
         fun initial(
-            mode: TimerMode = TimerMode.POMODORO,
+            mode: TimerMode = TimerMode.STOPWATCH,
             policy: TimerPolicy = TimerPolicy(),
         ): ActiveTimerState {
             val phase = defaultPhaseFor(mode)

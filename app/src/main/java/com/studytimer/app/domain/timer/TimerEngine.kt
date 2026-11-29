@@ -23,6 +23,7 @@ sealed interface TimerCommand {
     data class ApplyPolicyToIdle(val policy: TimerPolicy) : TimerCommand
     data object Reconcile : TimerCommand
     data class AlarmFired(val segmentId: String, val generation: Long) : TimerCommand
+    data class StartOpenBreak(val durationMs: Long) : TimerCommand
     data object DismissRecoveryNotice : TimerCommand
 }
 
@@ -84,6 +85,7 @@ class TimerEngine(
         is TimerCommand.ApplyPolicyToIdle -> handleApplyPolicyToIdle(state, command.policy)
         TimerCommand.Reconcile -> handleReconcile(state, sample, policy, fromAlarm = false)
         is TimerCommand.AlarmFired -> handleAlarmFired(state, command.segmentId, command.generation, sample, policy)
+        is TimerCommand.StartOpenBreak -> handleStartOpenBreak(state, command.durationMs, sample, policy)
         TimerCommand.DismissRecoveryNotice -> EngineResult(
             state = state.copy(recoveryNotice = RecoveryNotice.NONE),
             effects = emptyList(),
@@ -99,7 +101,7 @@ class TimerEngine(
         val progress: Float
         when (state.status) {
             TimerStatus.IDLE -> {
-                if (state.mode == TimerMode.STOPWATCH) {
+                if (state.phase == TimerPhase.STOPWATCH) {
                     displayMs = 0L
                     progress = 0f
                 } else {
@@ -111,9 +113,9 @@ class TimerEngine(
             }
 
             TimerStatus.PAUSED -> {
-                if (state.mode == TimerMode.STOPWATCH) {
+                if (state.phase == TimerPhase.STOPWATCH) {
                     displayMs = state.accumulatedElapsedMs.coerceAtLeast(0L)
-                    progress = ((displayMs % 60_000L).toFloat() / 60_000f)
+                    progress = 0f
                 } else {
                     val planned = state.plannedDurationMs.coerceAtLeast(1L)
                     displayMs = state.remainingAtAnchorMs.coerceIn(0L, planned)
@@ -123,12 +125,12 @@ class TimerEngine(
 
             TimerStatus.RUNNING -> {
                 val delta = resolveElapsedDelta(state, sample)
-                if (state.mode == TimerMode.STOPWATCH) {
+                if (state.phase == TimerPhase.STOPWATCH) {
                     displayMs = when (delta) {
                         is DeltaResolution.Valid -> state.accumulatedElapsedMs + delta.deltaMs
                         DeltaResolution.BackwardClockSkew -> state.accumulatedElapsedMs
                     }
-                    progress = ((displayMs % 60_000L).toFloat() / 60_000f)
+                    progress = 0f
                 } else {
                     val planned = state.plannedDurationMs.coerceAtLeast(1L)
                     displayMs = when (delta) {
@@ -181,7 +183,7 @@ class TimerEngine(
             recoveryNotice = RecoveryNotice.NONE,
         )
 
-        val effects = if (state.mode == TimerMode.STOPWATCH || planned <= 0L) {
+        val effects = if (state.phase == TimerPhase.STOPWATCH || planned <= 0L) {
             listOf(EngineEffect.CancelAlarm)
         } else {
             listOf(
@@ -232,8 +234,8 @@ class TimerEngine(
 
         val segmentId = state.segmentId ?: idGenerator()
         val nextGen = state.generation + 1L
-        val remaining = if (state.mode == TimerMode.STOPWATCH) 0L else state.remainingAtAnchorMs.coerceAtLeast(0L)
-        if (state.mode != TimerMode.STOPWATCH && remaining == 0L) {
+        val remaining = if (state.phase == TimerPhase.STOPWATCH) 0L else state.remainingAtAnchorMs.coerceAtLeast(0L)
+        if (state.phase != TimerPhase.STOPWATCH && remaining == 0L) {
             return completeCountdownSegment(
                 state = state.copy(segmentId = segmentId, generation = nextGen),
                 sample = sample,
@@ -253,7 +255,7 @@ class TimerEngine(
             startedWallClockMs = state.startedWallClockMs ?: sample.wallClockMs,
             recoveryNotice = RecoveryNotice.NONE,
         )
-        val effects = if (state.mode == TimerMode.STOPWATCH) {
+        val effects = if (state.phase == TimerPhase.STOPWATCH) {
             listOf(EngineEffect.CancelAlarm)
         } else {
             listOf(
@@ -271,8 +273,10 @@ class TimerEngine(
         state: ActiveTimerState,
         policy: TimerPolicy,
     ): EngineResult {
-        val planned = policy.durationFor(state.phase)
+        val targetPhase = if (state.mode == TimerMode.STOPWATCH) TimerPhase.STOPWATCH else state.phase
+        val planned = policy.durationFor(targetPhase)
         val resetState = state.copy(
+            phase = targetPhase,
             status = TimerStatus.IDLE,
             segmentId = null,
             generation = state.generation + 1L,
@@ -396,6 +400,23 @@ class TimerEngine(
         sample: ClockSample,
         policy: TimerPolicy,
     ): EngineResult {
+        // Open-ended Focus manual break: cancel break alarm and return to PAUSED Focus keeping study time intact.
+        if (state.mode == TimerMode.STOPWATCH && state.phase == TimerPhase.SHORT_BREAK) {
+            val restoredFocus = state.copy(
+                phase = TimerPhase.STOPWATCH,
+                status = TimerStatus.PAUSED,
+                segmentId = null,
+                generation = state.generation + 1L,
+                plannedDurationMs = 0L,
+                remainingAtAnchorMs = 0L,
+                anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
+                anchorWallClockMs = sample.wallClockMs,
+                anchorBootCount = sample.bootCount,
+                recoveryNotice = RecoveryNotice.NONE,
+            )
+            return EngineResult(restoredFocus, listOf(EngineEffect.CancelAlarm))
+        }
+
         // Break-only skip contract: skipping is only valid for Pomodoro break phases (idle, running, or paused).
         val isBreakPhase = state.mode == TimerMode.POMODORO &&
             (state.phase == TimerPhase.SHORT_BREAK || state.phase == TimerPhase.LONG_BREAK)
@@ -431,6 +452,57 @@ class TimerEngine(
         } else {
             EngineResult(baseNext, listOf(EngineEffect.CancelAlarm))
         }
+    }
+
+
+    private fun handleStartOpenBreak(
+        state: ActiveTimerState,
+        durationMs: Long,
+        sample: ClockSample,
+        policy: TimerPolicy,
+    ): EngineResult {
+        if (state.mode != TimerMode.STOPWATCH || state.phase != TimerPhase.STOPWATCH) {
+            return EngineResult(state, emptyList())
+        }
+        if (state.status == TimerStatus.IDLE || durationMs <= 0L) {
+            return EngineResult(state, emptyList())
+        }
+
+        val current = if (state.status == TimerStatus.RUNNING) {
+            val reconciled = handleReconcile(state, sample, policy, fromAlarm = false)
+            if (reconciled.state.status != TimerStatus.RUNNING) {
+                return reconciled
+            }
+            reconciled.state
+        } else {
+            state
+        }
+
+        val breakSegId = idGenerator()
+        val nextGen = current.generation + 1L
+        val onBreak = current.copy(
+            phase = TimerPhase.SHORT_BREAK,
+            status = TimerStatus.RUNNING,
+            segmentId = breakSegId,
+            generation = nextGen,
+            plannedDurationMs = durationMs,
+            remainingAtAnchorMs = durationMs,
+            // Preserve accumulatedElapsedMs (study time) and startedWallClockMs untouched.
+            anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
+            anchorWallClockMs = sample.wallClockMs,
+            anchorBootCount = sample.bootCount,
+            recoveryNotice = RecoveryNotice.NONE,
+        )
+        return EngineResult(
+            state = onBreak,
+            effects = listOf(
+                EngineEffect.ScheduleAlarm(
+                    triggerAtElapsedMs = sample.elapsedRealtimeMs + durationMs,
+                    segmentId = breakSegId,
+                    generation = nextGen,
+                )
+            ),
+        )
     }
 
     private fun handleSelectMode(
@@ -517,7 +589,7 @@ class TimerEngine(
 
             is DeltaResolution.Valid -> {
                 val deltaMs = deltaResolution.deltaMs
-                if (state.mode == TimerMode.STOPWATCH) {
+                if (state.phase == TimerPhase.STOPWATCH) {
                     val reanchored = state.copy(
                         accumulatedElapsedMs = state.accumulatedElapsedMs + deltaMs,
                         anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
@@ -533,7 +605,11 @@ class TimerEngine(
                     val clampedRemaining = remainingBeforeClamp.coerceIn(1L, state.remainingAtAnchorMs)
                     val checkpointed = state.copy(
                         remainingAtAnchorMs = clampedRemaining,
-                        accumulatedElapsedMs = (state.plannedDurationMs - clampedRemaining).coerceAtLeast(0L),
+                        accumulatedElapsedMs = if (state.mode == TimerMode.STOPWATCH) {
+                            state.accumulatedElapsedMs
+                        } else {
+                            (state.plannedDurationMs - clampedRemaining).coerceAtLeast(0L)
+                        },
                         anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
                         anchorWallClockMs = sample.wallClockMs,
                         anchorBootCount = sample.bootCount,
@@ -751,6 +827,30 @@ class TimerEngine(
             }
 
             TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> {
+                if (state.mode == TimerMode.STOPWATCH) {
+                    effects += EngineEffect.CancelAlarm
+                    effects += EngineEffect.ShowCompletionNotification(
+                        completedPhase = state.phase,
+                        nextPhase = TimerPhase.STOPWATCH,
+                        completionId = completionId,
+                    )
+                    return EngineResult(
+                        state = state.copy(
+                            phase = TimerPhase.STOPWATCH,
+                            status = TimerStatus.PAUSED,
+                            segmentId = null,
+                            generation = state.generation + 1L,
+                            plannedDurationMs = 0L,
+                            remainingAtAnchorMs = 0L,
+                            // Preserve exact accumulatedElapsedMs and startedWallClockMs (study time only).
+                            anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
+                            anchorWallClockMs = sample.wallClockMs,
+                            anchorBootCount = sample.bootCount,
+                            recoveryNotice = RecoveryNotice.NONE,
+                        ),
+                        effects = effects,
+                    )
+                }
                 val nextCycleCount = if (state.phase == TimerPhase.LONG_BREAK) {
                     0
                 } else {

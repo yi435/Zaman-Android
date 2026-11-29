@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +68,7 @@ fun CompanionScreen(
     onBuildPlan: (availableMinutesText: String, subjectId: String?, sectionCountText: String) -> StudyPlanResult,
     onClearPlan: () -> Unit,
     onOpenFocus: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     var minutesText by rememberSaveable { mutableStateOf("60") }
     var selectedSubjectId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -90,11 +93,22 @@ fun CompanionScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "Study Companion",
-                style = MaterialTheme.typography.headlineSmall,
-                color = StudyColors.TextPrimary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to Statistics",
+                            tint = StudyColors.TextPrimary,
+                        )
+                    }
+                }
+                Text(
+                    text = "Study Planner",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = StudyColors.TextPrimary,
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = StudyColors.SurfaceElevated,

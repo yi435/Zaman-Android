@@ -11,7 +11,7 @@ class AppearanceModelsTest {
     fun defaultsPreserveDarkFirstAndKeepScreenOnDisabled() {
         val defaults = AppearanceSettings()
         assertEquals(ThemeMode.DARK, defaults.themeMode)
-        assertEquals(AccentPalette.INDIGO, defaults.accentPalette)
+        assertEquals(AccentPalette.AMBER, defaults.accentPalette)
         assertFalse(defaults.keepScreenOnWhileRunning)
     }
 
@@ -36,8 +36,9 @@ class AppearanceModelsTest {
 
         assertEquals(AccentPalette.EMERALD, AccentPalette.fromStored("emerald"))
         assertEquals(AccentPalette.ROSE, AccentPalette.fromStored("ROSE"))
-        assertEquals(AccentPalette.INDIGO, AccentPalette.fromStored(null))
-        assertEquals(AccentPalette.INDIGO, AccentPalette.fromStored("unknown"))
+        assertEquals(AccentPalette.INDIGO, AccentPalette.fromStored("INDIGO"))
+        assertEquals(AccentPalette.AMBER, AccentPalette.fromStored(null))
+        assertEquals(AccentPalette.AMBER, AccentPalette.fromStored("unknown"))
     }
 
     @Test

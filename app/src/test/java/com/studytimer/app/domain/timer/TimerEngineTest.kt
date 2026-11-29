@@ -625,4 +625,163 @@ class TimerEngineTest {
         assertEquals(afterBulkErase, staleDelivery.state)
         assertTrue(staleDelivery.effects.isEmpty())
     }
+
+    @Test
+    fun freshInstallDefaultsToOpenEndedFocusWhilePersistedPomodoroResumesIntact() {
+        val fresh = ActiveTimerState.initial(policy = defaultPolicy)
+        assertEquals(TimerMode.STOPWATCH, fresh.mode)
+        assertEquals(TimerPhase.STOPWATCH, fresh.phase)
+        assertEquals(TimerStatus.IDLE, fresh.status)
+        assertEquals(0L, engine.computeDisplay(fresh, ClockSample(1_000L, 100_000L, 1), defaultPolicy).displayMs)
+
+        // Existing persisted running Pomodoro row from v0.1.0 upgrade continues identically
+        val runningPomodoro = engine.reduce(
+            ActiveTimerState.initial(TimerMode.POMODORO, defaultPolicy),
+            TimerCommand.Start,
+            ClockSample(10_000L, 1_000_000L, 1),
+            defaultPolicy,
+        ).state
+        val reconciled = engine.reduce(
+            runningPomodoro,
+            TimerCommand.Reconcile,
+            ClockSample(10_000L + 60_000L, 1_000_000L + 60_000L, 1),
+            defaultPolicy,
+        )
+        assertEquals(TimerMode.POMODORO, reconciled.state.mode)
+        assertEquals(TimerPhase.FOCUS, reconciled.state.phase)
+        assertEquals(TimerStatus.RUNNING, reconciled.state.status)
+        assertEquals(24L * 60_000L, reconciled.state.remainingAtAnchorMs)
+    }
+
+    @Test
+    fun openEndedFocusManualTimedBreakPreservesStudyTimeAndExcludesBreakFromSavedDraft() {
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 2)
+        val started = engine.reduce(
+            ActiveTimerState.initial(TimerMode.STOPWATCH, defaultPolicy),
+            TimerCommand.Start,
+            t0,
+            defaultPolicy,
+        ).state
+
+        // Study 10 minutes, then take a 5-minute manual timed break
+        val tBreakStart = ClockSample(10_000L + 10L * 60_000L, 1_700_000_000_000L + 10L * 60_000L, 2)
+        val onBreak = engine.reduce(
+            started,
+            TimerCommand.StartOpenBreak(durationMs = 5L * 60_000L),
+            tBreakStart,
+            defaultPolicy,
+        )
+        assertEquals(TimerMode.STOPWATCH, onBreak.state.mode)
+        assertEquals(TimerPhase.SHORT_BREAK, onBreak.state.phase)
+        assertEquals(TimerStatus.RUNNING, onBreak.state.status)
+        assertEquals(10L * 60_000L, onBreak.state.accumulatedElapsedMs)
+        assertEquals(5L * 60_000L, onBreak.state.remainingAtAnchorMs)
+        val breakAlarm = onBreak.effects.filterIsInstance<EngineEffect.ScheduleAlarm>().single()
+        assertEquals(tBreakStart.elapsedRealtimeMs + 5L * 60_000L, breakAlarm.triggerAtElapsedMs)
+
+        // Break finishes naturally after 5 minutes -> no draft saved, returns to PAUSED open-ended Focus with 10m intact
+        val tBreakEnd = ClockSample(tBreakStart.elapsedRealtimeMs + 5L * 60_000L, tBreakStart.wallClockMs + 5L * 60_000L, 2)
+        val breakDone = engine.reduce(
+            onBreak.state,
+            TimerCommand.AlarmFired(onBreak.state.segmentId!!, onBreak.state.generation),
+            tBreakEnd,
+            defaultPolicy,
+        )
+        assertTrue(breakDone.effects.filterIsInstance<EngineEffect.PersistDraft>().isEmpty())
+        assertTrue(breakDone.effects.any { it is EngineEffect.ShowCompletionNotification })
+        assertEquals(TimerMode.STOPWATCH, breakDone.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, breakDone.state.phase)
+        assertEquals(TimerStatus.PAUSED, breakDone.state.status)
+        assertEquals(10L * 60_000L, breakDone.state.accumulatedElapsedMs)
+
+        // Resume open-ended Focus for 4 more minutes, then Finish -> saves exact 14m (excluding the 5m break!)
+        val tResume = ClockSample(tBreakEnd.elapsedRealtimeMs + 30_000L, tBreakEnd.wallClockMs + 30_000L, 2)
+        val resumed = engine.reduce(breakDone.state, TimerCommand.Resume, tResume, defaultPolicy)
+        assertTrue(resumed.effects.filterIsInstance<EngineEffect.ScheduleAlarm>().isEmpty())
+        assertEquals(TimerPhase.STOPWATCH, resumed.state.phase)
+        assertEquals(TimerStatus.RUNNING, resumed.state.status)
+
+        val tFinish = ClockSample(tResume.elapsedRealtimeMs + 4L * 60_000L, tResume.wallClockMs + 4L * 60_000L, 2)
+        val finished = engine.reduce(resumed.state, TimerCommand.FinishEarly, tFinish, defaultPolicy)
+        val draft = finished.effects.filterIsInstance<EngineEffect.PersistDraft>().single().draft
+        assertEquals(TimerMode.STOPWATCH, draft.mode)
+        assertEquals(CompletionStatus.COMPLETED, draft.completionStatus)
+        assertEquals(14L * 60_000L, draft.actualDurationMs)
+    }
+
+    @Test
+    fun skippingOpenEndedBreakCancelsAlarmAndRestoresPausedStudyProgress() {
+        val t0 = ClockSample(1_000L, 1_700_000_000_000L, 4)
+        val started = engine.reduce(
+            ActiveTimerState.initial(TimerMode.STOPWATCH, defaultPolicy),
+            TimerCommand.Start,
+            t0,
+            defaultPolicy,
+        ).state
+        val onBreak = engine.reduce(
+            started,
+            TimerCommand.StartOpenBreak(durationMs = 5L * 60_000L),
+            ClockSample(1_000L + 3L * 60_000L, 1_700_000_000_000L + 3L * 60_000L, 4),
+            defaultPolicy,
+        ).state
+
+        val skipped = engine.reduce(
+            onBreak,
+            TimerCommand.SkipPhase,
+            ClockSample(1_000L + 4L * 60_000L, 1_700_000_000_000L + 4L * 60_000L, 4),
+            defaultPolicy,
+        )
+        assertTrue(skipped.effects.any { it is EngineEffect.CancelAlarm })
+        assertTrue(skipped.effects.filterIsInstance<EngineEffect.PersistDraft>().isEmpty())
+        assertEquals(TimerMode.STOPWATCH, skipped.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, skipped.state.phase)
+        assertEquals(TimerStatus.PAUSED, skipped.state.status)
+        assertEquals(3L * 60_000L, skipped.state.accumulatedElapsedMs)
+    }
+
+    @Test
+    fun pausingAndResumingDuringOpenEndedBreakPreservesExactStudyAccumulation() {
+        val t0 = ClockSample(5_000L, 1_700_000_000_000L, 8)
+        val started = engine.reduce(
+            ActiveTimerState.initial(TimerMode.STOPWATCH, defaultPolicy),
+            TimerCommand.Start,
+            t0,
+            defaultPolicy,
+        ).state
+        // Focus for 12m
+        val onBreak = engine.reduce(
+            started,
+            TimerCommand.StartOpenBreak(durationMs = 10L * 60_000L),
+            ClockSample(5_000L + 12L * 60_000L, 1_700_000_000_000L + 12L * 60_000L, 8),
+            defaultPolicy,
+        ).state
+        // Pause break after 3m (7m break left) -> accumulatedElapsedMs MUST stay 12m, NOT 3m!
+        val pausedBreak = engine.reduce(
+            onBreak,
+            TimerCommand.Pause,
+            ClockSample(5_000L + 15L * 60_000L, 1_700_000_000_000L + 15L * 60_000L, 8),
+            defaultPolicy,
+        ).state
+        assertEquals(TimerPhase.SHORT_BREAK, pausedBreak.phase)
+        assertEquals(TimerStatus.PAUSED, pausedBreak.status)
+        assertEquals(7L * 60_000L, pausedBreak.remainingAtAnchorMs)
+        assertEquals(12L * 60_000L, pausedBreak.accumulatedElapsedMs)
+
+        // Resume break and complete remaining 7m -> returns to paused Focus with exact 12m study time
+        val resumedBreak = engine.reduce(
+            pausedBreak,
+            TimerCommand.Resume,
+            ClockSample(5_000L + 16L * 60_000L, 1_700_000_000_000L + 16L * 60_000L, 8),
+            defaultPolicy,
+        ).state
+        val breakCompleted = engine.reduce(
+            resumedBreak,
+            TimerCommand.AlarmFired(resumedBreak.segmentId!!, resumedBreak.generation),
+            ClockSample(5_000L + 23L * 60_000L, 1_700_000_000_000L + 23L * 60_000L, 8),
+            defaultPolicy,
+        )
+        assertEquals(TimerPhase.STOPWATCH, breakCompleted.state.phase)
+        assertEquals(TimerStatus.PAUSED, breakCompleted.state.status)
+        assertEquals(12L * 60_000L, breakCompleted.state.accumulatedElapsedMs)
+    }
 }

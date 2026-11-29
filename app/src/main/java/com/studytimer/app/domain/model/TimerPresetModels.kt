@@ -1,7 +1,8 @@
 package com.studytimer.app.domain.model
 
 /**
- * Editable timer timing and transition configuration shared by Base Settings and named presets.
+ * Editable timer timing and transition configuration shared by Base Settings, named presets,
+ * and optional in-memory one-session overrides.
  */
 data class TimerConfig(
     val focusMinutes: Int = 25,
@@ -40,13 +41,20 @@ data class TimerPreferencesSnapshot(
     val baseConfig: TimerConfig = TimerConfig.CLASSIC_DEFAULT,
     val presets: List<TimerPreset> = emptyList(),
     val activePresetId: String? = null,
+    val oneSessionOverride: TimerConfig? = null,
 ) {
     val activePreset: TimerPreset?
         get() = activePresetId?.let { id -> presets.firstOrNull { it.id == id } }
 
+    val hasOneSessionOverride: Boolean
+        get() = oneSessionOverride != null
+
     val effectiveConfig: TimerConfig
-        get() = activePreset?.config ?: baseConfig
+        get() = oneSessionOverride ?: activePreset?.config ?: baseConfig
 
     val effectivePolicy: TimerPolicy
         get() = effectiveConfig.toPolicy()
+
+    fun withOneSessionOverride(override: TimerConfig?): TimerPreferencesSnapshot =
+        copy(oneSessionOverride = override)
 }

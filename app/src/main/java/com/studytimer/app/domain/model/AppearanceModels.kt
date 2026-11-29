@@ -25,13 +25,13 @@ enum class AccentPalette(val label: String) {
 
     companion object {
         fun fromStored(raw: String?): AccentPalette =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: INDIGO
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AMBER
     }
 }
 
 data class AppearanceSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentPalette: AccentPalette = AccentPalette.INDIGO,
+    val accentPalette: AccentPalette = AccentPalette.AMBER,
     val keepScreenOnWhileRunning: Boolean = false,
 )
 

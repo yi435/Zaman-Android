@@ -1,8 +1,8 @@
 package com.studytimer.app.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
@@ -13,6 +13,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,15 +44,19 @@ import com.studytimer.app.ui.theme.StudyColors
 
 private const val ROUTE_HISTORY = "statistics/history"
 private const val ROUTE_SUBJECTS = "statistics/subjects"
+private const val ROUTE_COMPANION = "statistics/companion"
 
+/**
+ * Centered 3-tab navigation: Stats · Focus · Settings.
+ * Focus is both the start destination and center anchor; optional Study Planner lives under Stats.
+ */
 private enum class AppDestination(
     val route: String,
     val label: String,
     val icon: ImageVector,
 ) {
-    FOCUS("focus", "Focus", Icons.Rounded.Timer),
     STATISTICS("statistics", "Stats", Icons.Rounded.BarChart),
-    COMPANION("companion", "Companion", Icons.Rounded.AutoAwesome),
+    FOCUS("focus", "Focus", Icons.Rounded.Timer),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings),
 }
 
@@ -61,6 +66,8 @@ fun StudyTimerApp(
     studyHistoryRepository: StudyHistoryRepository,
     weeklyGoalCalculator: WeeklyGoalProgressCalculator,
     studyCompanionProvider: StudyCompanionProvider,
+    isFullScreenClock: Boolean,
+    onFullScreenClockChange: (Boolean) -> Unit,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -89,6 +96,9 @@ fun StudyTimerApp(
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
     val navigateToTopDestination: (AppDestination) -> Unit = { destination ->
+        if (destination != AppDestination.FOCUS && isFullScreenClock) {
+            onFullScreenClockChange(false)
+        }
         navController.navigate(destination.route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -96,6 +106,17 @@ fun StudyTimerApp(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != AppDestination.FOCUS.route && isFullScreenClock) {
+            onFullScreenClockChange(false)
+        }
+    }
+
+    val activeFullScreen = isFullScreenClock && currentRoute == AppDestination.FOCUS.route
+    BackHandler(enabled = activeFullScreen) {
+        onFullScreenClockChange(false)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -106,26 +127,28 @@ fun StudyTimerApp(
     Scaffold(
         containerColor = StudyColors.Canvas,
         bottomBar = {
-            NavigationBar(
-                containerColor = StudyColors.Surface,
-                contentColor = StudyColors.TextPrimary,
-            ) {
-                AppDestination.entries.forEach { destination ->
-                    val selected = currentRoute == destination.route ||
-                        (destination == AppDestination.STATISTICS && currentRoute.startsWith("statistics/"))
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { navigateToTopDestination(destination) },
-                        icon = { Icon(destination.icon, contentDescription = destination.label) },
-                        label = { Text(destination.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = StudyColors.FocusAccent,
-                            selectedTextColor = StudyColors.FocusAccent,
-                            indicatorColor = StudyColors.FocusAccentDim,
-                            unselectedIconColor = StudyColors.TextSecondary,
-                            unselectedTextColor = StudyColors.TextSecondary,
-                        ),
-                    )
+            if (!activeFullScreen) {
+                NavigationBar(
+                    containerColor = StudyColors.Surface,
+                    contentColor = StudyColors.TextPrimary,
+                ) {
+                    AppDestination.entries.forEach { destination ->
+                        val selected = currentRoute == destination.route ||
+                            (destination == AppDestination.STATISTICS && currentRoute.startsWith("statistics/"))
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navigateToTopDestination(destination) },
+                            icon = { Icon(destination.icon, contentDescription = destination.label) },
+                            label = { Text(destination.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = StudyColors.FocusAccent,
+                                selectedTextColor = StudyColors.FocusAccent,
+                                indicatorColor = StudyColors.FocusAccentDim,
+                                unselectedIconColor = StudyColors.TextSecondary,
+                                unselectedTextColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -133,11 +156,13 @@ fun StudyTimerApp(
         NavHost(
             navController = navController,
             startDestination = AppDestination.FOCUS.route,
-            modifier = Modifier.padding(innerPadding),
+            modifier = if (activeFullScreen) Modifier else Modifier.padding(innerPadding),
         ) {
             composable(AppDestination.FOCUS.route) {
                 FocusScreen(
                     uiState = focusUiState,
+                    isFullScreen = activeFullScreen,
+                    onToggleFullScreen = onFullScreenClockChange,
                     onStart = focusViewModel::onStart,
                     onPause = focusViewModel::onPause,
                     onResume = focusViewModel::onResume,
@@ -147,7 +172,10 @@ fun StudyTimerApp(
                     onStopCycle = focusViewModel::onStopCycle,
                     onSelectMode = focusViewModel::onSelectMode,
                     onSelectPreset = focusViewModel::onSelectPreset,
-                    onAdjustCustomCountdown = focusViewModel::onAdjustCustomCountdown,
+                    onStartOpenBreak = focusViewModel::onStartOpenBreak,
+                    onClearOneSessionOverride = focusViewModel::onClearOneSessionOverride,
+                    onSaveInlinePomodoro = focusViewModel::onSaveInlinePomodoro,
+                    onSaveInlineCountdown = focusViewModel::onSaveInlineCountdown,
                     onDismissRecoveryNotice = focusViewModel::onDismissRecoveryNotice,
                     onDismissExactAlarmBanner = focusViewModel::onDismissExactAlarmBanner,
                     onSaveDraft = focusViewModel::onSaveDraft,
@@ -161,6 +189,7 @@ fun StudyTimerApp(
                     onSelectRange = historyViewModel::selectRange,
                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                     onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
+                    onOpenPlanner = { navController.navigate(ROUTE_COMPANION) },
                     onAddManualSession = historyViewModel::addManualSession,
                     onUpdateSession = historyViewModel::updateSession,
                     onDeleteSession = { id -> historyViewModel.deleteSession(id) },
@@ -189,12 +218,13 @@ fun StudyTimerApp(
                 )
             }
 
-            composable(AppDestination.COMPANION.route) {
+            composable(ROUTE_COMPANION) {
                 CompanionScreen(
                     uiState = companionUiState,
                     onBuildPlan = companionViewModel::buildPlan,
                     onClearPlan = companionViewModel::clearPlan,
                     onOpenFocus = { navigateToTopDestination(AppDestination.FOCUS) },
+                    onBack = { navController.popBackStack() },
                 )
             }
 

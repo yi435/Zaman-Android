@@ -17,6 +17,9 @@ import com.studytimer.app.domain.model.TimerPreset
 import com.studytimer.app.domain.model.TimerStatus
 import com.studytimer.app.domain.timer.TimerDisplayState
 import com.studytimer.app.domain.timer.TimerEngine
+import com.studytimer.app.domain.validation.TimerConfigValidationResult
+import com.studytimer.app.domain.validation.TimerPresetValidationResult
+import com.studytimer.app.domain.validation.TimerPresetValidator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,21 +33,32 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class InlineEditScope {
+    ONE_SESSION_ONLY,
+    SAVE_TO_DEFAULT,
+    UPDATE_ACTIVE_PRESET,
+    SAVE_AS_NEW_PRESET,
+}
+
 data class FocusUiState(
     val display: TimerDisplayState = TimerDisplayState(
-        mode = TimerMode.POMODORO,
-        phase = TimerPhase.FOCUS,
+        mode = TimerMode.STOPWATCH,
+        phase = TimerPhase.STOPWATCH,
         status = TimerStatus.IDLE,
-        displayMs = 25L * 60L * 1000L,
+        displayMs = 0L,
         progress = 0f,
         completedFocusCountInCycle = 0,
         longBreakInterval = 4,
         recoveryNotice = RecoveryNotice.NONE,
     ),
+    val accumulatedStudyMs: Long = 0L,
+    val effectiveConfig: TimerConfig = TimerConfig.CLASSIC_DEFAULT,
     val customCountdownMinutes: Int = 30,
     val baseConfig: TimerConfig = TimerConfig.CLASSIC_DEFAULT,
     val presets: List<TimerPreset> = emptyList(),
     val activePresetId: String? = null,
+    val activePresetName: String? = null,
+    val hasOneSessionOverride: Boolean = false,
     val pendingPolicyAppliesNextPhase: Boolean = false,
     val pendingDrafts: List<CompletionDraft> = emptyList(),
     val subjects: List<Subject> = emptyList(),
@@ -112,7 +126,7 @@ class FocusViewModel(
 
         if (
             activeState.status == TimerStatus.RUNNING &&
-            activeState.mode != TimerMode.STOPWATCH &&
+            activeState.phase != TimerPhase.STOPWATCH &&
             display.displayMs == 0L &&
             activeState.segmentId != null &&
             activeState.segmentId != lastAutoReconciledSegmentId
@@ -129,10 +143,14 @@ class FocusViewModel(
 
         FocusUiState(
             display = display,
+            accumulatedStudyMs = activeState.accumulatedElapsedMs,
+            effectiveConfig = prefsSnapshot.effectiveConfig,
             customCountdownMinutes = prefsSnapshot.effectiveConfig.customCountdownMinutes,
             baseConfig = prefsSnapshot.baseConfig,
             presets = prefsSnapshot.presets,
             activePresetId = prefsSnapshot.activePresetId,
+            activePresetName = prefsSnapshot.activePreset?.name,
+            hasOneSessionOverride = prefsSnapshot.hasOneSessionOverride,
             pendingPolicyAppliesNextPhase = pendingNextPhase,
             pendingDrafts = drafts,
             subjects = subjectMeta.first,
@@ -157,9 +175,162 @@ class FocusViewModel(
     fun onStopCycle() = viewModelScope.launch { repository.stopCycle() }
     fun onSelectMode(mode: TimerMode) = viewModelScope.launch { repository.selectMode(mode) }
     fun onSelectPreset(presetId: String?) = viewModelScope.launch { repository.selectPreset(presetId) }
-    fun onAdjustCustomCountdown(deltaMinutes: Int) = viewModelScope.launch {
-        val next = (uiState.value.customCountdownMinutes + deltaMinutes).coerceIn(1, 240)
-        repository.setCustomCountdownMinutes(next)
+    fun onStartOpenBreak(durationMinutes: Int) = viewModelScope.launch {
+        repository.startOpenBreak(durationMinutes)
+    }
+
+    fun onClearOneSessionOverride() = viewModelScope.launch {
+        repository.setOneSessionOverride(null)
+    }
+
+    fun onSaveInlinePomodoro(
+        scope: InlineEditScope,
+        presetNameText: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        onResult: (errorSummary: String?) -> Unit,
+    ) {
+        val current = uiState.value
+        val existing = current.effectiveConfig
+        if (scope == InlineEditScope.SAVE_AS_NEW_PRESET) {
+            val validation = TimerPresetValidator.validatePreset(
+                rawName = presetNameText,
+                focusMinutesText = focusText,
+                shortBreakMinutesText = shortBreakText,
+                longBreakMinutesText = longBreakText,
+                longBreakIntervalText = intervalText,
+                customCountdownMinutesText = existing.customCountdownMinutes.toString(),
+                autoStartBreak = existing.autoStartBreak,
+                autoStartNextFocus = existing.autoStartNextFocus,
+                existingPresets = current.presets,
+            )
+            when (validation) {
+                is TimerPresetValidationResult.Invalid -> {
+                    val msg = listOfNotNull(
+                        validation.nameError,
+                        validation.focusError,
+                        validation.shortBreakError,
+                        validation.longBreakError,
+                        validation.intervalError,
+                    ).firstOrNull() ?: "Check the timer values."
+                    onResult(msg)
+                }
+
+                is TimerPresetValidationResult.Valid -> {
+                    viewModelScope.launch {
+                        repository.createPreset(validation.normalizedName, validation.config, activateImmediately = true)
+                        onResult(null)
+                    }
+                }
+            }
+            return
+        }
+
+        val validation = TimerPresetValidator.validateConfig(
+            focusMinutesText = focusText,
+            shortBreakMinutesText = shortBreakText,
+            longBreakMinutesText = longBreakText,
+            longBreakIntervalText = intervalText,
+            customCountdownMinutesText = existing.customCountdownMinutes.toString(),
+            autoStartBreak = existing.autoStartBreak,
+            autoStartNextFocus = existing.autoStartNextFocus,
+        )
+        when (validation) {
+            is TimerConfigValidationResult.Invalid -> {
+                val msg = listOfNotNull(
+                    validation.focusError,
+                    validation.shortBreakError,
+                    validation.longBreakError,
+                    validation.intervalError,
+                ).firstOrNull() ?: "Check the timer values."
+                onResult(msg)
+            }
+
+            is TimerConfigValidationResult.Valid -> {
+                viewModelScope.launch {
+                    when (scope) {
+                        InlineEditScope.ONE_SESSION_ONLY -> {
+                            repository.setOneSessionOverride(validation.config)
+                        }
+
+                        InlineEditScope.SAVE_TO_DEFAULT -> {
+                            repository.updateBaseConfig(validation.config)
+                            repository.selectPreset(null)
+                        }
+
+                        InlineEditScope.UPDATE_ACTIVE_PRESET -> {
+                            val activeId = current.activePresetId
+                            val activeName = current.activePresetName
+                            if (activeId != null && activeName != null) {
+                                repository.updatePreset(activeId, activeName, validation.config)
+                                repository.setOneSessionOverride(null)
+                            } else {
+                                repository.updateBaseConfig(validation.config)
+                            }
+                        }
+
+                        InlineEditScope.SAVE_AS_NEW_PRESET -> Unit
+                    }
+                    onResult(null)
+                }
+            }
+        }
+    }
+
+    fun onSaveInlineCountdown(
+        scope: InlineEditScope,
+        countdownMinutesText: String,
+        onResult: (errorSummary: String?) -> Unit,
+    ) {
+        val current = uiState.value
+        val existing = current.effectiveConfig
+        val validation = TimerPresetValidator.validateConfig(
+            focusMinutesText = existing.focusMinutes.toString(),
+            shortBreakMinutesText = existing.shortBreakMinutes.toString(),
+            longBreakMinutesText = existing.longBreakMinutes.toString(),
+            longBreakIntervalText = existing.longBreakInterval.toString(),
+            customCountdownMinutesText = countdownMinutesText,
+            autoStartBreak = existing.autoStartBreak,
+            autoStartNextFocus = existing.autoStartNextFocus,
+        )
+        when (validation) {
+            is TimerConfigValidationResult.Invalid -> {
+                onResult(validation.countdownError ?: "Enter countdown minutes (1–240).")
+            }
+
+            is TimerConfigValidationResult.Valid -> {
+                viewModelScope.launch {
+                    when (scope) {
+                        InlineEditScope.ONE_SESSION_ONLY -> {
+                            repository.setOneSessionOverride(validation.config)
+                        }
+
+                        InlineEditScope.SAVE_TO_DEFAULT -> {
+                            repository.setCustomCountdownMinutes(validation.config.customCountdownMinutes)
+                            if (current.activePresetId != null) {
+                                repository.selectPreset(null)
+                            }
+                        }
+
+                        InlineEditScope.UPDATE_ACTIVE_PRESET -> {
+                            val activeId = current.activePresetId
+                            val activeName = current.activePresetName
+                            if (activeId != null && activeName != null) {
+                                repository.updatePreset(activeId, activeName, validation.config)
+                                repository.setOneSessionOverride(null)
+                            } else {
+                                repository.setCustomCountdownMinutes(validation.config.customCountdownMinutes)
+                            }
+                        }
+
+                        InlineEditScope.SAVE_AS_NEW_PRESET -> Unit
+                    }
+                    onResult(null)
+                }
+            }
+        }
     }
 
     fun onDismissRecoveryNotice() = viewModelScope.launch { repository.dismissRecoveryNotice() }

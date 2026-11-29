@@ -86,6 +86,7 @@ fun StatsOverviewScreen(
     onSelectRange: (com.studytimer.app.domain.stats.StatsRange) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSubjects: () -> Unit,
+    onOpenPlanner: () -> Unit,
     onAddManualSession: (
         durationMinutesText: String,
         dateIso: String,
@@ -119,11 +120,24 @@ fun StatsOverviewScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "header") {
-            Text(
-                text = "Statistics",
-                style = MaterialTheme.typography.headlineSmall,
-                color = StudyColors.TextPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Statistics",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = StudyColors.TextPrimary,
+                )
+                OutlinedButton(
+                    onClick = onOpenPlanner,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("Planner", maxLines = 1)
+                }
+            }
         }
 
         item(key = "range_selector") {
