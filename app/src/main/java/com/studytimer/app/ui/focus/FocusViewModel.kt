@@ -8,6 +8,9 @@ import com.studytimer.app.data.repository.StudyHistoryRepository
 import com.studytimer.app.data.repository.SubjectMutationResult
 import com.studytimer.app.data.repository.TimerRepository
 import com.studytimer.app.domain.model.ActiveTimerState
+import com.studytimer.app.domain.model.AppearanceSettings
+import com.studytimer.app.domain.model.ClockBackgroundStyle
+import com.studytimer.app.domain.model.ClockFontStyle
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.Subject
@@ -68,6 +71,7 @@ data class FocusUiState(
     val activeEditorDraft: CompletionDraft? = null,
     val subjects: List<Subject> = emptyList(),
     val lastSelectedSubjectId: String? = null,
+    val appearance: AppearanceSettings = AppearanceSettings(),
     val exactAlarmGranted: Boolean = true,
     val exactAlarmBannerDismissed: Boolean = false,
     val lastAlarmPrecision: AlarmSchedulePrecision? = null,
@@ -105,7 +109,8 @@ class FocusViewModel(
     private val subjectMetadataFlow = combine(
         repository.subjectsFlow,
         repository.lastSelectedSubjectIdFlow,
-    ) { subjects, lastId -> subjects to lastId }
+        repository.appearanceSettingsFlow,
+    ) { subjects, lastId, appearance -> Triple(subjects, lastId, appearance) }
 
     private val draftPresentationFlow = combine(
         repository.pendingDraftsFlow,
@@ -133,7 +138,7 @@ class FocusViewModel(
             drafts.firstOrNull { it.completionId == id }
         }
         @Suppress("UNCHECKED_CAST")
-        val subjectMeta = values[3] as Pair<List<Subject>, String?>
+        val subjectMeta = values[3] as Triple<List<Subject>, String?, AppearanceSettings>
         val exactGranted = values[4] as Boolean
         val dismissed = values[5] as Boolean
         val precision = values[6] as AlarmSchedulePrecision?
@@ -174,6 +179,7 @@ class FocusViewModel(
             activeEditorDraft = activeEditorDraft,
             subjects = subjectMeta.first,
             lastSelectedSubjectId = subjectMeta.second,
+            appearance = subjectMeta.third,
             exactAlarmGranted = exactGranted,
             exactAlarmBannerDismissed = dismissed,
             lastAlarmPrecision = precision,
@@ -228,6 +234,26 @@ class FocusViewModel(
     fun onStopCycle() = viewModelScope.launch { repository.stopCycle() }
     fun onSelectMode(mode: TimerMode) = viewModelScope.launch { repository.selectMode(mode) }
     fun onSelectPreset(presetId: String?) = viewModelScope.launch { repository.selectPreset(presetId) }
+    fun onSetClockFontStyle(style: ClockFontStyle) = viewModelScope.launch {
+        repository.setClockFontStyle(style)
+    }
+
+    fun onSetClockBackgroundStyle(style: ClockBackgroundStyle) = viewModelScope.launch {
+        repository.setClockBackgroundStyle(style)
+    }
+
+    fun onSetKeepScreenOn(enabled: Boolean) = viewModelScope.launch {
+        repository.setKeepScreenOnWhileRunning(enabled)
+    }
+
+    fun onCustomBackgroundSaved() = viewModelScope.launch {
+        repository.setHasCustomClockBackground(hasCustom = true, selectImmediately = true)
+    }
+
+    fun onCustomBackgroundRemoved() = viewModelScope.launch {
+        repository.setHasCustomClockBackground(hasCustom = false, selectImmediately = false)
+    }
+
     fun onStartOpenBreak(durationMinutes: Int) = viewModelScope.launch {
         repository.startOpenBreak(durationMinutes)
     }

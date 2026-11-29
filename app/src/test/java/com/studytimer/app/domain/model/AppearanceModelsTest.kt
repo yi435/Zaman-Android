@@ -8,10 +8,13 @@ import org.junit.Test
 class AppearanceModelsTest {
 
     @Test
-    fun defaultsPreserveDarkFirstAndKeepScreenOnDisabled() {
+    fun defaultsPreserveDarkFirstReadingRoomStyleAndKeepScreenOnDisabled() {
         val defaults = AppearanceSettings()
         assertEquals(ThemeMode.DARK, defaults.themeMode)
         assertEquals(AccentPalette.AMBER, defaults.accentPalette)
+        assertEquals(ClockFontStyle.EDITORIAL_SERIF, defaults.clockFontStyle)
+        assertEquals(ClockBackgroundStyle.WARM_INK, defaults.clockBackgroundStyle)
+        assertFalse(defaults.hasCustomClockBackground)
         assertFalse(defaults.keepScreenOnWhileRunning)
     }
 
@@ -28,22 +31,78 @@ class AppearanceModelsTest {
     }
 
     @Test
-    fun storedPreferenceParsingFallsBackCleanlyOnUnknownOrNullValues() {
+    fun storedPreferenceParsingSupportsExpandedAccentsFontsAndBackgroundsWithSafeFallback() {
         assertEquals(ThemeMode.LIGHT, ThemeMode.fromStored("light"))
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromStored("SYSTEM"))
         assertEquals(ThemeMode.DARK, ThemeMode.fromStored(null))
         assertEquals(ThemeMode.DARK, ThemeMode.fromStored("sepia"))
 
+        // Expanded 8 accents + backwards-compatible parsing of earlier stored values
+        assertEquals(8, AccentPalette.entries.size)
         assertEquals(AccentPalette.EMERALD, AccentPalette.fromStored("emerald"))
         assertEquals(AccentPalette.ROSE, AccentPalette.fromStored("ROSE"))
         assertEquals(AccentPalette.INDIGO, AccentPalette.fromStored("INDIGO"))
+        assertEquals(AccentPalette.TERRACOTTA, AccentPalette.fromStored("terracotta"))
+        assertEquals(AccentPalette.SAGE, AccentPalette.fromStored("SAGE"))
+        assertEquals(AccentPalette.SLATE, AccentPalette.fromStored("slate"))
+        assertEquals(AccentPalette.PLUM, AccentPalette.fromStored("PLUM"))
         assertEquals(AccentPalette.AMBER, AccentPalette.fromStored(null))
         assertEquals(AccentPalette.AMBER, AccentPalette.fromStored("unknown"))
+
+        // Clock fonts
+        assertEquals(4, ClockFontStyle.entries.size)
+        assertEquals(ClockFontStyle.PRECISION_MONO, ClockFontStyle.fromStored("precision_mono"))
+        assertEquals(ClockFontStyle.MODERN_SANS, ClockFontStyle.fromStored("MODERN_SANS"))
+        assertEquals(ClockFontStyle.SOFT_GEOMETRIC, ClockFontStyle.fromStored("soft_geometric"))
+        assertEquals(ClockFontStyle.EDITORIAL_SERIF, ClockFontStyle.fromStored(null))
+        assertEquals(ClockFontStyle.EDITORIAL_SERIF, ClockFontStyle.fromStored("comic"))
+
+        // Clock backgrounds + missing custom photo fallback
+        assertEquals(6, ClockBackgroundStyle.entries.size)
+        assertEquals(ClockBackgroundStyle.PURE_BLACK, ClockBackgroundStyle.fromStored("pure_black"))
+        assertEquals(ClockBackgroundStyle.DEEP_ESPRESSO, ClockBackgroundStyle.fromStored("DEEP_ESPRESSO"))
+        assertEquals(ClockBackgroundStyle.MIDNIGHT_STUDY, ClockBackgroundStyle.fromStored("midnight_study"))
+        assertEquals(ClockBackgroundStyle.FOREST_ARCHIVE, ClockBackgroundStyle.fromStored("forest_archive"))
+        assertEquals(ClockBackgroundStyle.CUSTOM_PHOTO, ClockBackgroundStyle.fromStored("custom_photo"))
+        assertEquals(ClockBackgroundStyle.WARM_INK, ClockBackgroundStyle.fromStored(null))
+        assertEquals(ClockBackgroundStyle.WARM_INK, ClockBackgroundStyle.fromStored("invalid"))
+
+        assertEquals(
+            ClockBackgroundStyle.WARM_INK,
+            resolveEffectiveClockBackground(ClockBackgroundStyle.CUSTOM_PHOTO, hasCustomPhoto = false),
+        )
+        assertEquals(
+            ClockBackgroundStyle.CUSTOM_PHOTO,
+            resolveEffectiveClockBackground(ClockBackgroundStyle.CUSTOM_PHOTO, hasCustomPhoto = true),
+        )
+        assertEquals(
+            ClockBackgroundStyle.PURE_BLACK,
+            resolveEffectiveClockBackground(ClockBackgroundStyle.PURE_BLACK, hasCustomPhoto = false),
+        )
+    }
+
+    @Test
+    fun clockNumeralSizingScalesDownMonotonicallyForLongDurationsAcrossAllFonts() {
+        for (font in ClockFontStyle.entries) {
+            val shortNormal = computeClockNumeralSizeSp("00:00", font, isFullScreen = false, isCompactWidth = false)
+            val longNormal = computeClockNumeralSizeSp("12:34:56", font, isFullScreen = false, isCompactWidth = false)
+            val veryLongNormal = computeClockNumeralSizeSp("120:34:56", font, isFullScreen = false, isCompactWidth = false)
+            assertTrue("Expected short > long for $font", shortNormal > longNormal)
+            assertTrue("Expected long >= veryLong for $font", longNormal >= veryLongNormal)
+            assertTrue("Expected legible minimum for $font", veryLongNormal >= 42)
+
+            val shortFull = computeClockNumeralSizeSp("00:00", font, isFullScreen = true, isCompactWidth = false)
+            val longFull = computeClockNumeralSizeSp("12:34:56", font, isFullScreen = true, isCompactWidth = false)
+            val longCompactFull = computeClockNumeralSizeSp("12:34:56", font, isFullScreen = true, isCompactWidth = true)
+            assertTrue("Expected full-screen short > normal short for $font", shortFull > shortNormal)
+            assertTrue("Expected full-screen short > full-screen long for $font", shortFull > longFull)
+            assertTrue("Expected compact width <= standard width for $font", longCompactFull <= longFull)
+            assertTrue("Expected legible compact full-screen for $font", longCompactFull >= 44)
+        }
     }
 
     @Test
     fun keepScreenOnAppliesStrictlyWhileEnabledRunningAndForegrounded() {
-        // Active only when all three conditions hold
         assertTrue(
             shouldKeepScreenOn(
                 keepScreenOnEnabled = true,
@@ -51,8 +110,6 @@ class AppearanceModelsTest {
                 isUiForegrounded = true,
             )
         )
-
-        // Resets on PAUSED
         assertFalse(
             shouldKeepScreenOn(
                 keepScreenOnEnabled = true,
@@ -60,8 +117,6 @@ class AppearanceModelsTest {
                 isUiForegrounded = true,
             )
         )
-
-        // Resets on IDLE
         assertFalse(
             shouldKeepScreenOn(
                 keepScreenOnEnabled = true,
@@ -69,8 +124,6 @@ class AppearanceModelsTest {
                 isUiForegrounded = true,
             )
         )
-
-        // Resets on backgrounding
         assertFalse(
             shouldKeepScreenOn(
                 keepScreenOnEnabled = true,
@@ -78,8 +131,6 @@ class AppearanceModelsTest {
                 isUiForegrounded = false,
             )
         )
-
-        // Resets when setting is disabled
         assertFalse(
             shouldKeepScreenOn(
                 keepScreenOnEnabled = false,
@@ -87,5 +138,18 @@ class AppearanceModelsTest {
                 isUiForegrounded = true,
             )
         )
+    }
+
+    @Test
+    fun scaledBitmapDimensionsCapLongestEdgeAndPreserveAspectRatio() {
+        // Within limit -> unchanged
+        assertEquals(1280 to 720, computeScaledBitmapDimensions(1280, 720, maxEdgePx = 1920))
+        // Oversized landscape -> width capped to 1920, height proportional
+        assertEquals(1920 to 1080, computeScaledBitmapDimensions(3840, 2160, maxEdgePx = 1920))
+        // Oversized portrait -> height capped to 1920, width proportional
+        assertEquals(1080 to 1920, computeScaledBitmapDimensions(2160, 3840, maxEdgePx = 1920))
+        // Invalid dimensions -> null
+        assertEquals(null, computeScaledBitmapDimensions(0, 1000))
+        assertEquals(null, computeScaledBitmapDimensions(1000, -5))
     }
 }

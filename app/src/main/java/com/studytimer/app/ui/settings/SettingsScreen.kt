@@ -334,11 +334,10 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = StudyColors.BorderSubtle)
 
-                ToggleSettingRow(
-                    title = "Keep screen on while running",
-                    subtitle = "Only while a timer is running in the foreground",
-                    checked = appearance.keepScreenOnWhileRunning,
-                    onCheckedChange = onSetKeepScreenOn,
+                Text(
+                    text = "Clock font, background, and Keep screen on controls live inside Full Screen clock controls on Focus.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextMuted,
                 )
             }
         }

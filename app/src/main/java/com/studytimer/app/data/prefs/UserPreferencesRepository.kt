@@ -6,12 +6,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.AppearanceSettings
+import com.studytimer.app.domain.model.ClockBackgroundStyle
+import com.studytimer.app.domain.model.ClockFontStyle
 import com.studytimer.app.domain.model.ThemeMode
 import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerPolicy
@@ -84,6 +87,10 @@ class UserPreferencesRepository(
             themeMode = ThemeMode.fromStored(prefs[KEY_THEME_MODE]),
             accentPalette = AccentPalette.fromStored(prefs[KEY_ACCENT_PALETTE]),
             keepScreenOnWhileRunning = prefs[KEY_KEEP_SCREEN_ON] ?: false,
+            clockFontStyle = ClockFontStyle.fromStored(prefs[KEY_CLOCK_FONT_STYLE]),
+            clockBackgroundStyle = ClockBackgroundStyle.fromStored(prefs[KEY_CLOCK_BACKGROUND_STYLE]),
+            hasCustomClockBackground = prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] ?: false,
+            customClockBackgroundRevision = prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L,
         )
     }
 
@@ -272,6 +279,30 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun setClockFontStyle(style: ClockFontStyle) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CLOCK_FONT_STYLE] = style.name
+        }
+    }
+
+    suspend fun setClockBackgroundStyle(style: ClockBackgroundStyle) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CLOCK_BACKGROUND_STYLE] = style.name
+        }
+    }
+
+    suspend fun setHasCustomClockBackground(hasCustom: Boolean, selectImmediately: Boolean = false) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] = hasCustom
+            prefs[KEY_CLOCK_BACKGROUND_REVISION] = (prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L) + 1L
+            if (hasCustom && selectImmediately) {
+                prefs[KEY_CLOCK_BACKGROUND_STYLE] = ClockBackgroundStyle.CUSTOM_PHOTO.name
+            } else if (!hasCustom && prefs[KEY_CLOCK_BACKGROUND_STYLE] == ClockBackgroundStyle.CUSTOM_PHOTO.name) {
+                prefs[KEY_CLOCK_BACKGROUND_STYLE] = ClockBackgroundStyle.WARM_INK.name
+            }
+        }
+    }
+
     suspend fun setCompletionSound(sound: CompletionSound) {
         dataStore.edit { prefs ->
             prefs[KEY_COMPLETION_SOUND] = sound.name
@@ -310,5 +341,11 @@ class UserPreferencesRepository(
 
         // Additive Reading Room bounded one-session override key
         private val KEY_ONE_SESSION_OVERRIDE = stringPreferencesKey("one_session_override_v1")
+
+        // Additive Full-Screen Clock style keys
+        private val KEY_CLOCK_FONT_STYLE = stringPreferencesKey("clock_font_style")
+        private val KEY_CLOCK_BACKGROUND_STYLE = stringPreferencesKey("clock_background_style")
+        private val KEY_HAS_CUSTOM_CLOCK_BACKGROUND = booleanPreferencesKey("has_custom_clock_background")
+        private val KEY_CLOCK_BACKGROUND_REVISION = longPreferencesKey("clock_background_revision")
     }
 }

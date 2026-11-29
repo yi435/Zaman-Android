@@ -203,6 +203,18 @@ class TimerRepository(
         preferences.setKeepScreenOnWhileRunning(enabled)
     }
 
+    suspend fun setClockFontStyle(style: com.studytimer.app.domain.model.ClockFontStyle) {
+        preferences.setClockFontStyle(style)
+    }
+
+    suspend fun setClockBackgroundStyle(style: com.studytimer.app.domain.model.ClockBackgroundStyle) {
+        preferences.setClockBackgroundStyle(style)
+    }
+
+    suspend fun setHasCustomClockBackground(hasCustom: Boolean, selectImmediately: Boolean = false) {
+        preferences.setHasCustomClockBackground(hasCustom, selectImmediately)
+    }
+
     suspend fun setCompletionSound(sound: com.studytimer.app.domain.model.CompletionSound) {
         preferences.setCompletionSound(sound)
         notifier.ensureChannels(preferences.currentAlertSettings())
