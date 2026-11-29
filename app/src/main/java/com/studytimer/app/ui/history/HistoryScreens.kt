@@ -1,0 +1,1423 @@
+package com.studytimer.app.ui.history
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.studytimer.app.data.repository.SessionMutationResult
+import com.studytimer.app.data.repository.SubjectMutationResult
+import com.studytimer.app.domain.model.CompletionStatus
+import com.studytimer.app.domain.model.StudySession
+import com.studytimer.app.domain.model.Subject
+import com.studytimer.app.domain.model.TimerMode
+import com.studytimer.app.domain.validation.SessionValidationResult
+import com.studytimer.app.domain.validation.StudyDataValidator
+import com.studytimer.app.ui.theme.StudyColors
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.ceil
+
+@Composable
+fun StatsOverviewScreen(
+    uiState: HistoryUiState,
+    onSelectRange: (com.studytimer.app.domain.stats.StatsRange) -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenSubjects: () -> Unit,
+    onAddManualSession: (
+        durationMinutesText: String,
+        dateIso: String,
+        timeHm: String,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) -> Unit,
+    onUpdateSession: (
+        sessionId: String,
+        newDurationMinutesText: String?,
+        newDateIso: String?,
+        newTimeHm: String?,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) -> Unit,
+    onDeleteSession: (sessionId: String) -> Unit,
+) {
+    var showManualEntry by remember { mutableStateOf(false) }
+    var editingSession by remember { mutableStateOf<StudySession?>(null) }
+    var deletingSession by remember { mutableStateOf<StudySession?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudyColors.Canvas),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "header") {
+            Text(
+                text = "Statistics",
+                style = MaterialTheme.typography.headlineSmall,
+                color = StudyColors.TextPrimary,
+            )
+        }
+
+        item(key = "range_selector") {
+            StatsRangeSelector(
+                selectedRange = uiState.selectedRange,
+                onSelectRange = onSelectRange,
+            )
+        }
+
+        item(key = "stats_summary") {
+            StatsSummarySection(
+                stats = uiState.stats,
+                weeklyGoalProgress = uiState.weeklyGoalProgress,
+            )
+        }
+
+        item(key = "stats_charts") {
+            StatsChartCard(stats = uiState.stats)
+        }
+
+        item(key = "subject_breakdown") {
+            SubjectBreakdownCard(
+                items = uiState.stats.subjectBreakdown,
+                rangeLabel = uiState.selectedRange.label,
+            )
+        }
+
+        item(key = "actions_row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { showManualEntry = true },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Manual Entry", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onOpenSubjects,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Subjects (${uiState.subjects.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        item(key = "history_nav_card") {
+            Surface(
+                onClick = onOpenHistory,
+                shape = RoundedCornerShape(16.dp),
+                color = StudyColors.Surface,
+                border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = StudyColors.FocusAccent,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Session History",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StudyColors.TextPrimary,
+                            )
+                            Text(
+                                text = if (uiState.sessions.isEmpty()) {
+                                    "View, edit, or manually add study sessions"
+                                } else {
+                                    "Browse, edit, or delete ${uiState.sessions.size} saved session(s)"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextSecondary,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Open",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StudyColors.FocusAccent,
+                    )
+                }
+            }
+        }
+
+        item(key = "recent_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Recent Sessions",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudyColors.TextPrimary,
+                )
+                if (uiState.sessions.isNotEmpty()) {
+                    TextButton(onClick = onOpenHistory) {
+                        Text("See all", color = StudyColors.FocusAccent)
+                    }
+                }
+            }
+        }
+
+        if (uiState.sessions.isEmpty()) {
+            item(key = "empty_recent") {
+                EmptyStateCard(
+                    title = "No saved sessions yet",
+                    message = "Complete a timer session on Focus or log one with Manual Entry.",
+                    actionLabel = "Log Manual Session",
+                    onAction = { showManualEntry = true },
+                )
+            }
+        } else {
+            items(uiState.sessions.take(3), key = { it.id }) { session ->
+                SessionHistoryCard(
+                    session = session,
+                    subject = session.subjectId?.let { uiState.subjectsById[it] },
+                    onEdit = { editingSession = session },
+                    onDelete = { deletingSession = session },
+                )
+            }
+        }
+    }
+
+    if (showManualEntry) {
+        SessionEditorSheet(
+            existingSession = null,
+            subjects = uiState.subjects,
+            lastSelectedSubjectId = uiState.lastSelectedSubjectId,
+            onDismiss = { showManualEntry = false },
+            onSubmitManual = { durationText, dateIso, timeHm, subjectId, topic, notes, onResult ->
+                onAddManualSession(durationText, dateIso, timeHm, subjectId, topic, notes) { result ->
+                    onResult(result)
+                    if (result is SessionMutationResult.Success) {
+                        showManualEntry = false
+                    }
+                }
+            },
+            onSubmitEdit = { _, _, _, _, _, _, _ -> },
+        )
+    }
+
+    editingSession?.let { target ->
+        SessionEditorSheet(
+            existingSession = target,
+            subjects = uiState.subjects,
+            lastSelectedSubjectId = uiState.lastSelectedSubjectId,
+            onDismiss = { editingSession = null },
+            onSubmitManual = { _, _, _, _, _, _, _ -> },
+            onSubmitEdit = { newDuration, newDate, newTime, subjectId, topic, notes, onResult ->
+                onUpdateSession(target.id, newDuration, newDate, newTime, subjectId, topic, notes) { result ->
+                    onResult(result)
+                    if (result is SessionMutationResult.Success) {
+                        editingSession = null
+                    }
+                }
+            },
+        )
+    }
+
+    deletingSession?.let { target ->
+        DeleteSessionConfirmDialog(
+            session = target,
+            onDismiss = { deletingSession = null },
+            onConfirm = {
+                onDeleteSession(target.id)
+                deletingSession = null
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SessionHistoryScreen(
+    uiState: HistoryUiState,
+    onBack: () -> Unit,
+    onOpenSubjects: () -> Unit,
+    onAddManualSession: (
+        durationMinutesText: String,
+        dateIso: String,
+        timeHm: String,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) -> Unit,
+    onUpdateSession: (
+        sessionId: String,
+        newDurationMinutesText: String?,
+        newDateIso: String?,
+        newTimeHm: String?,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) -> Unit,
+    onDeleteSession: (sessionId: String) -> Unit,
+) {
+    var showManualEntry by remember { mutableStateOf(false) }
+    var editingSession by remember { mutableStateOf<StudySession?>(null) }
+    var deletingSession by remember { mutableStateOf<StudySession?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudyColors.Canvas),
+    ) {
+        TopAppBar(
+            title = { Text("Session History", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+            },
+            actions = {
+                TextButton(onClick = onOpenSubjects) {
+                    Text("Subjects", color = StudyColors.TextSecondary)
+                }
+                TextButton(onClick = { showManualEntry = true }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Log", color = StudyColors.FocusAccent)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = StudyColors.Surface,
+                titleContentColor = StudyColors.TextPrimary,
+                navigationIconContentColor = StudyColors.TextPrimary,
+            ),
+        )
+
+        if (uiState.sessions.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                EmptyStateCard(
+                    title = "No saved sessions yet",
+                    message = "Sessions saved from Focus or added manually will appear here in chronological order.",
+                    actionLabel = "Add Manual Session",
+                    onAction = { showManualEntry = true },
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(uiState.sessions, key = { it.id }) { session ->
+                    SessionHistoryCard(
+                        session = session,
+                        subject = session.subjectId?.let { uiState.subjectsById[it] },
+                        onEdit = { editingSession = session },
+                        onDelete = { deletingSession = session },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showManualEntry) {
+        SessionEditorSheet(
+            existingSession = null,
+            subjects = uiState.subjects,
+            lastSelectedSubjectId = uiState.lastSelectedSubjectId,
+            onDismiss = { showManualEntry = false },
+            onSubmitManual = { durationText, dateIso, timeHm, subjectId, topic, notes, onResult ->
+                onAddManualSession(durationText, dateIso, timeHm, subjectId, topic, notes) { result ->
+                    onResult(result)
+                    if (result is SessionMutationResult.Success) {
+                        showManualEntry = false
+                    }
+                }
+            },
+            onSubmitEdit = { _, _, _, _, _, _, _ -> },
+        )
+    }
+
+    editingSession?.let { target ->
+        SessionEditorSheet(
+            existingSession = target,
+            subjects = uiState.subjects,
+            lastSelectedSubjectId = uiState.lastSelectedSubjectId,
+            onDismiss = { editingSession = null },
+            onSubmitManual = { _, _, _, _, _, _, _ -> },
+            onSubmitEdit = { newDuration, newDate, newTime, subjectId, topic, notes, onResult ->
+                onUpdateSession(target.id, newDuration, newDate, newTime, subjectId, topic, notes) { result ->
+                    onResult(result)
+                    if (result is SessionMutationResult.Success) {
+                        editingSession = null
+                    }
+                }
+            },
+        )
+    }
+
+    deletingSession?.let { target ->
+        DeleteSessionConfirmDialog(
+            session = target,
+            onDismiss = { deletingSession = null },
+            onConfirm = {
+                onDeleteSession(target.id)
+                deletingSession = null
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SubjectsScreen(
+    uiState: HistoryUiState,
+    onBack: () -> Unit,
+    onAddSubject: (rawName: String, onResult: (SubjectMutationResult) -> Unit) -> Unit,
+    onRenameSubject: (subjectId: String, rawName: String, onResult: (SubjectMutationResult) -> Unit) -> Unit,
+    onCountSessionsForSubject: (subjectId: String, onCount: (Int) -> Unit) -> Unit,
+    onDeleteSubject: (subjectId: String) -> Unit,
+) {
+    var showAddDialog by remember { mutableStateOf(false) }
+    var renamingSubject by remember { mutableStateOf<Subject?>(null) }
+    var deletingSubject by remember { mutableStateOf<Subject?>(null) }
+    var deletingAffectedCount by remember { mutableStateOf<Int?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudyColors.Canvas),
+    ) {
+        TopAppBar(
+            title = { Text("Subjects", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+            },
+            actions = {
+                TextButton(onClick = { showAddDialog = true }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add", color = StudyColors.FocusAccent)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = StudyColors.Surface,
+                titleContentColor = StudyColors.TextPrimary,
+                navigationIconContentColor = StudyColors.TextPrimary,
+            ),
+        )
+
+        if (uiState.subjects.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                EmptyStateCard(
+                    title = "No subjects yet",
+                    message = "Create subjects to label sessions during quick save, manual entry, or editing.",
+                    actionLabel = "Add Subject",
+                    onAction = { showAddDialog = true },
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(uiState.subjects, key = { it.id }) { subject ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = StudyColors.Surface,
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(subject.colorHex))
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = subject.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StudyColors.TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { renamingSubject = subject }) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = "Rename subject",
+                                    tint = StudyColors.TextSecondary,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    deletingSubject = subject
+                                    deletingAffectedCount = null
+                                    onCountSessionsForSubject(subject.id) { count ->
+                                        deletingAffectedCount = count
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete subject",
+                                    tint = StudyColors.DangerAccent,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        SubjectNameDialog(
+            title = "Add Subject",
+            initialName = "",
+            confirmLabel = "Add",
+            onDismiss = { showAddDialog = false },
+            onSubmit = { name, onError ->
+                onAddSubject(name) { result ->
+                    when (result) {
+                        is SubjectMutationResult.Success -> showAddDialog = false
+                        is SubjectMutationResult.Error -> onError(result.message)
+                    }
+                }
+            },
+        )
+    }
+
+    renamingSubject?.let { target ->
+        SubjectNameDialog(
+            title = "Rename Subject",
+            initialName = target.name,
+            confirmLabel = "Save",
+            onDismiss = { renamingSubject = null },
+            onSubmit = { name, onError ->
+                onRenameSubject(target.id, name) { result ->
+                    when (result) {
+                        is SubjectMutationResult.Success -> renamingSubject = null
+                        is SubjectMutationResult.Error -> onError(result.message)
+                    }
+                }
+            },
+        )
+    }
+
+    deletingSubject?.let { target ->
+        val countText = when (val c = deletingAffectedCount) {
+            null -> "Any saved sessions using this subject will be kept with no subject assigned."
+            0 -> "No saved sessions currently use this subject."
+            1 -> "1 saved session uses this subject. It will be kept with no subject assigned."
+            else -> "$c saved sessions use this subject. They will be kept with no subject assigned."
+        }
+        AlertDialog(
+            onDismissRequest = { deletingSubject = null },
+            containerColor = StudyColors.Surface,
+            titleContentColor = StudyColors.TextPrimary,
+            textContentColor = StudyColors.TextSecondary,
+            title = { Text("Delete subject?") },
+            text = {
+                Text("Delete \"${target.name}\"? $countText")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSubject(target.id)
+                        deletingSubject = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.DangerAccent,
+                        contentColor = StudyColors.OnDangerAccent,
+                    ),
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingSubject = null }) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SubjectNameDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onSubmit: (rawName: String, onError: (String) -> Unit) -> Unit,
+) {
+    var name by rememberSaveable(title, initialName) { mutableStateOf(initialName) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudyColors.Surface,
+        titleContentColor = StudyColors.TextPrimary,
+        textContentColor = StudyColors.TextSecondary,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        errorMessage = null
+                    },
+                    label = { Text("Subject name") },
+                    singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = {
+                        val msg = errorMessage
+                        if (msg != null) {
+                            Text(msg, color = StudyColors.DangerAccent)
+                        } else {
+                            Text("${name.trim().length}/${StudyDataValidator.MAX_SUBJECT_NAME_LENGTH}")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSubmit(name) { err -> errorMessage = err }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.FocusAccent,
+                    contentColor = StudyColors.OnFocusAccent,
+                ),
+            ) {
+                Text(confirmLabel, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = StudyColors.TextSecondary)
+            }
+        },
+    )
+}
+
+@Composable
+private fun SessionHistoryCard(
+    session: StudySession,
+    subject: Subject?,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = StudyColors.Surface,
+        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = formatReadableDuration(session.durationMs),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StudyColors.TextPrimary,
+                    )
+                    Text(
+                        text = formatSessionDateTime(session.endedAtWallMs),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextSecondary,
+                    )
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Rounded.Edit,
+                        contentDescription = "Edit session",
+                        tint = StudyColors.TextSecondary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete session",
+                        tint = StudyColors.DangerAccent,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+
+            // Metadata chips row (Subject + Source/Status)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (subject != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(subject.colorHex).copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color(subject.colorHex).copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(subject.colorHex))
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = subject.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StudyColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        }
+                    }
+                }
+
+                val sourceLabel = when {
+                    session.isManualEntry -> "Manual"
+                    session.mode == TimerMode.POMODORO -> "Pomodoro"
+                    session.mode == TimerMode.STOPWATCH -> "Stopwatch"
+                    else -> "Countdown"
+                }
+                TagBadge(text = sourceLabel)
+
+                if (session.completionStatus == CompletionStatus.FINISHED_EARLY) {
+                    TagBadge(text = "Early", textColor = StudyColors.WarningAccent)
+                }
+            }
+
+            if (!session.topic.isNullOrBlank()) {
+                Text(
+                    text = session.topic,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = StudyColors.TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (!session.notes.isNullOrBlank()) {
+                Text(
+                    text = session.notes,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagBadge(
+    text: String,
+    textColor: Color = StudyColors.TextSecondary,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = StudyColors.SurfaceElevated,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = textColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun EmptyStateCard(
+    title: String,
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = StudyColors.Surface,
+        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = StudyColors.TextPrimary)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextSecondary)
+            Spacer(modifier = Modifier.height(4.dp))
+            FilledTonalButton(onClick = onAction, shape = RoundedCornerShape(12.dp)) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteSessionConfirmDialog(
+    session: StudySession,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudyColors.Surface,
+        titleContentColor = StudyColors.TextPrimary,
+        textContentColor = StudyColors.TextSecondary,
+        title = { Text("Delete session?") },
+        text = {
+            Text(
+                "Delete this ${formatReadableDuration(session.durationMs)} session from " +
+                    "${formatSessionDateTime(session.endedAtWallMs)}? This cannot be undone."
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.DangerAccent,
+                    contentColor = StudyColors.OnDangerAccent,
+                ),
+            ) {
+                Text("Delete", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = StudyColors.TextSecondary)
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionEditorSheet(
+    existingSession: StudySession?,
+    subjects: List<Subject>,
+    lastSelectedSubjectId: String?,
+    onDismiss: () -> Unit,
+    onSubmitManual: (
+        durationMinutesText: String,
+        dateIso: String,
+        timeHm: String,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) -> Unit,
+    onSubmitEdit: (
+        newDurationMinutesText: String?,
+        newDateIso: String?,
+        newTimeHm: String?,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) -> Unit,
+) {
+    val zoneId = remember { ZoneId.systemDefault() }
+    val isEditing = existingSession != null
+    val initialWallMs = remember(existingSession) {
+        existingSession?.endedAtWallMs ?: System.currentTimeMillis()
+    }
+    val initialMinutes = remember(existingSession) {
+        if (existingSession == null) {
+            "25"
+        } else {
+            val wholeMinutes = (existingSession.durationMs / 60_000L).toInt()
+            if (wholeMinutes in 1..StudyDataValidator.MAX_DURATION_MINUTES) {
+                wholeMinutes.toString()
+            } else {
+                ceil(existingSession.durationMs / 60_000.0)
+                    .toInt()
+                    .coerceIn(1, StudyDataValidator.MAX_DURATION_MINUTES)
+                    .toString()
+            }
+        }
+    }
+    val validRecentId = remember(subjects, lastSelectedSubjectId) {
+        lastSelectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
+    }
+    val initialSubjectId = remember(existingSession, subjects, validRecentId) {
+        if (existingSession != null) {
+            existingSession.subjectId?.takeIf { id -> subjects.any { it.id == id } }
+        } else {
+            validRecentId
+        }
+    }
+
+    val sheetKey = existingSession?.id ?: "manual_new"
+    var durationText by rememberSaveable(sheetKey) { mutableStateOf(initialMinutes) }
+    var dateIso by rememberSaveable(sheetKey) { mutableStateOf(StudyDataValidator.formatDateInput(initialWallMs, zoneId)) }
+    var timeHm by rememberSaveable(sheetKey) { mutableStateOf(StudyDataValidator.formatTimeInput(initialWallMs, zoneId)) }
+
+    // Explicit opt-in timing override flags for editing existing sessions (both OFF by default).
+    var changeDuration by rememberSaveable(sheetKey) { mutableStateOf(false) }
+    var changeDateTime by rememberSaveable(sheetKey) { mutableStateOf(false) }
+    var dateEdited by rememberSaveable(sheetKey) { mutableStateOf(false) }
+    var timeEdited by rememberSaveable(sheetKey) { mutableStateOf(false) }
+
+    var selectedSubjectId by rememberSaveable(sheetKey) { mutableStateOf(initialSubjectId) }
+    var topic by rememberSaveable(sheetKey) { mutableStateOf(existingSession?.topic.orEmpty()) }
+    var notes by rememberSaveable(sheetKey) { mutableStateOf(existingSession?.notes.orEmpty()) }
+
+    var validationErrors by remember { mutableStateOf<SessionValidationResult.Invalid?>(null) }
+    var generalError by remember { mutableStateOf<String?>(null) }
+
+    val effectiveSubjectId = selectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
+    val orderedSubjects = remember(subjects, validRecentId) {
+        if (validRecentId == null) {
+            subjects
+        } else {
+            val recent = subjects.firstOrNull { it.id == validRecentId }
+            val rest = subjects.filterNot { it.id == validRecentId }
+            if (recent != null) listOf(recent) + rest else subjects
+        }
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = StudyColors.Surface,
+        contentColor = StudyColors.TextPrimary,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = if (!isEditing) "Log Manual Session" else "Edit Session",
+                style = MaterialTheme.typography.headlineSmall,
+                color = StudyColors.TextPrimary,
+            )
+
+            generalError?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+            }
+
+            if (existingSession != null) {
+                // Truthful recorded timing display (exact duration + start/end timestamps)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = StudyColors.SurfaceElevated,
+                    border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Recorded Timing",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StudyColors.TextSecondary,
+                        )
+                        Text(
+                            text = formatExactDuration(existingSession.durationMs),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = StudyColors.TextPrimary,
+                        )
+                        Text(
+                            text = formatExactDateTimeRange(
+                                startWallMs = existingSession.startedAtWallMs,
+                                endWallMs = existingSession.endedAtWallMs,
+                                zoneId = zoneId,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StudyColors.TextSecondary,
+                        )
+                        val wallSpanMs = existingSession.endedAtWallMs - existingSession.startedAtWallMs
+                        if (wallSpanMs > existingSession.durationMs + 1_000L) {
+                            Text(
+                                text = "Includes paused time; exact timing is preserved unless changed below.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextMuted,
+                            )
+                        } else {
+                            Text(
+                                text = "Exact duration and timestamps are preserved unless you opt to change them.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextMuted,
+                            )
+                        }
+                    }
+                }
+
+                // Explicit opt-in timing override toggles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = changeDuration,
+                        onClick = {
+                            changeDuration = !changeDuration
+                            if (!changeDuration) {
+                                durationText = initialMinutes
+                                validationErrors = validationErrors?.copy(durationError = null)
+                            }
+                        },
+                        label = { Text(if (changeDuration) "Changing duration" else "Change duration", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                        ),
+                    )
+                    FilterChip(
+                        selected = changeDateTime,
+                        onClick = {
+                            changeDateTime = !changeDateTime
+                            if (!changeDateTime) {
+                                dateIso = StudyDataValidator.formatDateInput(initialWallMs, zoneId)
+                                timeHm = StudyDataValidator.formatTimeInput(initialWallMs, zoneId)
+                                dateEdited = false
+                                timeEdited = false
+                                validationErrors = validationErrors?.copy(dateError = null, timeError = null)
+                            }
+                        },
+                        label = { Text(if (changeDateTime) "Changing date/time" else "Change date/time", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                        ),
+                    )
+                }
+            }
+
+            if (!isEditing || changeDuration) {
+                OutlinedTextField(
+                    value = durationText,
+                    onValueChange = {
+                        durationText = it.filter { ch -> ch.isDigit() }
+                        validationErrors = validationErrors?.copy(durationError = null)
+                        generalError = null
+                    },
+                    label = { Text(if (isEditing) "New duration (minutes)" else "Duration (minutes)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = validationErrors?.durationError != null,
+                    supportingText = {
+                        val err = validationErrors?.durationError
+                        if (err != null) {
+                            Text(err, color = StudyColors.DangerAccent)
+                        } else if (isEditing) {
+                            Text("1–${StudyDataValidator.MAX_DURATION_MINUTES} min; preserves exact end time")
+                        } else {
+                            Text("1–${StudyDataValidator.MAX_DURATION_MINUTES} minutes")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (!isEditing || changeDateTime) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = dateIso,
+                        onValueChange = {
+                            dateIso = it
+                            dateEdited = true
+                            validationErrors = validationErrors?.copy(dateError = null)
+                            generalError = null
+                        },
+                        label = { Text("Date (YYYY-MM-DD)") },
+                        singleLine = true,
+                        isError = validationErrors?.dateError != null,
+                        supportingText = {
+                            validationErrors?.dateError?.let { Text(it, color = StudyColors.DangerAccent) }
+                        },
+                        modifier = Modifier.weight(1.25f),
+                    )
+                    OutlinedTextField(
+                        value = timeHm,
+                        onValueChange = {
+                            timeHm = it
+                            timeEdited = true
+                            validationErrors = validationErrors?.copy(timeError = null)
+                            generalError = null
+                        },
+                        label = { Text("End (HH:mm)") },
+                        singleLine = true,
+                        isError = validationErrors?.timeError != null,
+                        supportingText = {
+                            validationErrors?.timeError?.let { Text(it, color = StudyColors.DangerAccent) }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // Quick date/time fill helpers
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val today = LocalDate.now(zoneId)
+                            dateIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                            dateEdited = true
+                            validationErrors = validationErrors?.copy(dateError = null)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) { Text("Today") }
+                    OutlinedButton(
+                        onClick = {
+                            val yesterday = LocalDate.now(zoneId).minusDays(1)
+                            dateIso = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                            dateEdited = true
+                            validationErrors = validationErrors?.copy(dateError = null)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) { Text("Yesterday") }
+                    OutlinedButton(
+                        onClick = {
+                            val now = System.currentTimeMillis()
+                            timeHm = StudyDataValidator.formatTimeInput(now, zoneId)
+                            timeEdited = true
+                            validationErrors = validationErrors?.copy(timeError = null)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) { Text("Now") }
+                }
+            }
+
+            if (orderedSubjects.isNotEmpty()) {
+                Text(
+                    text = "Subject (optional)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudyColors.TextSecondary,
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    item(key = "none") {
+                        FilterChip(
+                            selected = effectiveSubjectId == null,
+                            onClick = { selectedSubjectId = null },
+                            label = { Text("None", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                            ),
+                        )
+                    }
+                    items(orderedSubjects, key = { it.id }) { subject ->
+                        FilterChip(
+                            selected = effectiveSubjectId == subject.id,
+                            onClick = { selectedSubjectId = subject.id },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(subject.colorHex))
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = subject.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 180.dp),
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = topic,
+                onValueChange = {
+                    topic = it
+                    validationErrors = validationErrors?.copy(topicError = null)
+                },
+                label = { Text("Topic (optional)") },
+                singleLine = true,
+                isError = validationErrors?.topicError != null,
+                supportingText = {
+                    validationErrors?.topicError?.let { Text(it, color = StudyColors.DangerAccent) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = {
+                    notes = it
+                    validationErrors = validationErrors?.copy(notesError = null)
+                },
+                label = { Text("Notes (optional)") },
+                minLines = 2,
+                maxLines = 4,
+                isError = validationErrors?.notesError != null,
+                supportingText = {
+                    validationErrors?.notesError?.let { Text(it, color = StudyColors.DangerAccent) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
+                Button(
+                    onClick = {
+                        val handleResult: (SessionMutationResult) -> Unit = { result ->
+                            when (result) {
+                                is SessionMutationResult.Success -> Unit
+                                is SessionMutationResult.ValidationFailure -> {
+                                    validationErrors = result.invalid
+                                    generalError = null
+                                }
+                                is SessionMutationResult.Error -> {
+                                    generalError = result.message
+                                }
+                            }
+                        }
+                        if (!isEditing) {
+                            onSubmitManual(
+                                durationText,
+                                dateIso,
+                                timeHm,
+                                effectiveSubjectId,
+                                topic,
+                                notes,
+                                handleResult,
+                            )
+                        } else {
+                            onSubmitEdit(
+                                if (changeDuration) durationText else null,
+                                if (changeDateTime && dateEdited) dateIso else null,
+                                if (changeDateTime && timeEdited) timeHm else null,
+                                effectiveSubjectId,
+                                topic,
+                                notes,
+                                handleResult,
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.FocusAccent,
+                        contentColor = StudyColors.OnFocusAccent,
+                    ),
+                ) {
+                    Text(
+                        text = if (!isEditing) "Save Session" else "Update Session",
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun formatReadableDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs.coerceAtLeast(0L) / 1000L)
+    if (totalSeconds < 60L) {
+        return "${totalSeconds}s"
+    }
+    val totalMinutes = totalSeconds / 60L
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return when {
+        hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+        hours > 0L -> "${hours}h"
+        else -> "${minutes}m"
+    }
+}
+
+fun formatExactDuration(durationMs: Long): String {
+    val safeMs = durationMs.coerceAtLeast(0L)
+    val totalSeconds = safeMs / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return when {
+        hours > 0L -> String.format(Locale.US, "%dh %02dm %02ds", hours, minutes, seconds)
+        minutes > 0L -> String.format(Locale.US, "%dm %02ds", minutes, seconds)
+        else -> {
+            val tenths = (safeMs % 1000L) / 100L
+            if (tenths > 0L) "${seconds}.${tenths}s" else "${seconds}s"
+        }
+    }
+}
+
+private val SESSION_DATE_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEE, MMM d • HH:mm", Locale.getDefault())
+
+private val EXACT_DATE_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEE, MMM d, uuuu • HH:mm:ss", Locale.getDefault())
+
+private val EXACT_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm:ss", Locale.getDefault())
+
+fun formatSessionDateTime(wallMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
+    Instant.ofEpochMilli(wallMs).atZone(zoneId).format(SESSION_DATE_TIME_FORMATTER)
+
+fun formatExactDateTimeRange(
+    startWallMs: Long,
+    endWallMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+    val startZoned = Instant.ofEpochMilli(startWallMs).atZone(zoneId)
+    val endZoned = Instant.ofEpochMilli(endWallMs).atZone(zoneId)
+    return if (startZoned.toLocalDate() == endZoned.toLocalDate()) {
+        "${startZoned.format(EXACT_DATE_TIME_FORMATTER)} → ${endZoned.format(EXACT_TIME_FORMATTER)}"
+    } else {
+        "${startZoned.format(EXACT_DATE_TIME_FORMATTER)} → ${endZoned.format(EXACT_DATE_TIME_FORMATTER)}"
+    }
+}

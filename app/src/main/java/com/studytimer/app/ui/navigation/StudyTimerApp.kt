@@ -1,0 +1,225 @@
+package com.studytimer.app.ui.navigation
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.studytimer.app.data.repository.StudyHistoryRepository
+import com.studytimer.app.data.repository.TimerRepository
+import com.studytimer.app.domain.companion.StudyCompanionProvider
+import com.studytimer.app.domain.learning.WeeklyGoalProgressCalculator
+import com.studytimer.app.ui.companion.CompanionScreen
+import com.studytimer.app.ui.companion.CompanionViewModel
+import com.studytimer.app.ui.focus.FocusScreen
+import com.studytimer.app.ui.focus.FocusViewModel
+import com.studytimer.app.ui.history.HistoryViewModel
+import com.studytimer.app.ui.history.SessionHistoryScreen
+import com.studytimer.app.ui.history.StatsOverviewScreen
+import com.studytimer.app.ui.history.SubjectsScreen
+import com.studytimer.app.ui.settings.SettingsScreen
+import com.studytimer.app.ui.settings.SettingsViewModel
+import com.studytimer.app.ui.theme.StudyColors
+
+private const val ROUTE_HISTORY = "statistics/history"
+private const val ROUTE_SUBJECTS = "statistics/subjects"
+
+private enum class AppDestination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+) {
+    FOCUS("focus", "Focus", Icons.Rounded.Timer),
+    STATISTICS("statistics", "Stats", Icons.Rounded.BarChart),
+    COMPANION("companion", "Companion", Icons.Rounded.AutoAwesome),
+    SETTINGS("settings", "Settings", Icons.Rounded.Settings),
+}
+
+@Composable
+fun StudyTimerApp(
+    timerRepository: TimerRepository,
+    studyHistoryRepository: StudyHistoryRepository,
+    weeklyGoalCalculator: WeeklyGoalProgressCalculator,
+    studyCompanionProvider: StudyCompanionProvider,
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: AppDestination.FOCUS.route
+
+    val focusViewModel: FocusViewModel = viewModel(
+        factory = FocusViewModel.factory(timerRepository),
+    )
+    val historyViewModel: HistoryViewModel = viewModel(
+        factory = HistoryViewModel.factory(studyHistoryRepository, weeklyGoalCalculator),
+    )
+    val companionViewModel: CompanionViewModel = viewModel(
+        factory = CompanionViewModel.factory(
+            historyRepository = studyHistoryRepository,
+            timerRepository = timerRepository,
+            provider = studyCompanionProvider,
+        ),
+    )
+    val settingsViewModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(timerRepository),
+    )
+
+    val focusUiState by focusViewModel.uiState.collectAsStateWithLifecycle()
+    val historyUiState by historyViewModel.uiState.collectAsStateWithLifecycle()
+    val companionUiState by companionViewModel.uiState.collectAsStateWithLifecycle()
+    val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+
+    val navigateToTopDestination: (AppDestination) -> Unit = { destination ->
+        navController.navigate(destination.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        historyViewModel.refreshClockContext()
+        companionViewModel.refreshClockContext()
+    }
+
+    Scaffold(
+        containerColor = StudyColors.Canvas,
+        bottomBar = {
+            NavigationBar(
+                containerColor = StudyColors.Surface,
+                contentColor = StudyColors.TextPrimary,
+            ) {
+                AppDestination.entries.forEach { destination ->
+                    val selected = currentRoute == destination.route ||
+                        (destination == AppDestination.STATISTICS && currentRoute.startsWith("statistics/"))
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { navigateToTopDestination(destination) },
+                        icon = { Icon(destination.icon, contentDescription = destination.label) },
+                        label = { Text(destination.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = StudyColors.FocusAccent,
+                            selectedTextColor = StudyColors.FocusAccent,
+                            indicatorColor = StudyColors.FocusAccentDim,
+                            unselectedIconColor = StudyColors.TextSecondary,
+                            unselectedTextColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = AppDestination.FOCUS.route,
+            modifier = Modifier.padding(innerPadding),
+        ) {
+            composable(AppDestination.FOCUS.route) {
+                FocusScreen(
+                    uiState = focusUiState,
+                    onStart = focusViewModel::onStart,
+                    onPause = focusViewModel::onPause,
+                    onResume = focusViewModel::onResume,
+                    onReset = focusViewModel::onReset,
+                    onFinishEarly = focusViewModel::onFinishEarly,
+                    onSkipPhase = focusViewModel::onSkipPhase,
+                    onStopCycle = focusViewModel::onStopCycle,
+                    onSelectMode = focusViewModel::onSelectMode,
+                    onSelectPreset = focusViewModel::onSelectPreset,
+                    onAdjustCustomCountdown = focusViewModel::onAdjustCustomCountdown,
+                    onDismissRecoveryNotice = focusViewModel::onDismissRecoveryNotice,
+                    onDismissExactAlarmBanner = focusViewModel::onDismissExactAlarmBanner,
+                    onSaveDraft = focusViewModel::onSaveDraft,
+                    onDiscardDraft = focusViewModel::onDiscardDraft,
+                )
+            }
+
+            composable(AppDestination.STATISTICS.route) {
+                StatsOverviewScreen(
+                    uiState = historyUiState,
+                    onSelectRange = historyViewModel::selectRange,
+                    onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
+                    onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
+                    onAddManualSession = historyViewModel::addManualSession,
+                    onUpdateSession = historyViewModel::updateSession,
+                    onDeleteSession = { id -> historyViewModel.deleteSession(id) },
+                )
+            }
+
+            composable(ROUTE_HISTORY) {
+                SessionHistoryScreen(
+                    uiState = historyUiState,
+                    onBack = { navController.popBackStack() },
+                    onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
+                    onAddManualSession = historyViewModel::addManualSession,
+                    onUpdateSession = historyViewModel::updateSession,
+                    onDeleteSession = { id -> historyViewModel.deleteSession(id) },
+                )
+            }
+
+            composable(ROUTE_SUBJECTS) {
+                SubjectsScreen(
+                    uiState = historyUiState,
+                    onBack = { navController.popBackStack() },
+                    onAddSubject = historyViewModel::addSubject,
+                    onRenameSubject = historyViewModel::renameSubject,
+                    onCountSessionsForSubject = historyViewModel::countSessionsForSubject,
+                    onDeleteSubject = { id -> historyViewModel.deleteSubject(id) },
+                )
+            }
+
+            composable(AppDestination.COMPANION.route) {
+                CompanionScreen(
+                    uiState = companionUiState,
+                    onBuildPlan = companionViewModel::buildPlan,
+                    onClearPlan = companionViewModel::clearPlan,
+                    onOpenFocus = { navigateToTopDestination(AppDestination.FOCUS) },
+                )
+            }
+
+            composable(AppDestination.SETTINGS.route) {
+                SettingsScreen(
+                    uiState = settingsUiState,
+                    onRefreshExactAlarm = settingsViewModel::refreshExactAlarmStatus,
+                    onSetThemeMode = settingsViewModel::setThemeMode,
+                    onSetAccentPalette = settingsViewModel::setAccentPalette,
+                    onSetKeepScreenOn = settingsViewModel::setKeepScreenOnWhileRunning,
+                    onSetCompletionSound = settingsViewModel::setCompletionSound,
+                    onSetCompletionVibration = settingsViewModel::setCompletionVibration,
+                    onSuggestedExportFileName = settingsViewModel::suggestedExportFileName,
+                    onExportToUri = settingsViewModel::exportStudyDataToUri,
+                    onExportCancelled = settingsViewModel::onExportCancelled,
+                    onEraseAllStudyData = settingsViewModel::eraseAllStudyData,
+                    onSaveBaseConfig = settingsViewModel::saveBaseConfig,
+                    onUpdateBaseAutoTransitions = settingsViewModel::updateBaseAutoTransitions,
+                    onResetBaseToClassic = settingsViewModel::resetBaseToClassic,
+                    onSelectPreset = settingsViewModel::selectPreset,
+                    onCreatePreset = settingsViewModel::createPreset,
+                    onUpdatePreset = settingsViewModel::updatePreset,
+                    onDeletePreset = settingsViewModel::deletePreset,
+                )
+            }
+        }
+    }
+}

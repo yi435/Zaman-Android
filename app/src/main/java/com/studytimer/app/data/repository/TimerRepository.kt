@@ -1,0 +1,353 @@
+package com.studytimer.app.data.repository
+
+import androidx.room.withTransaction
+import com.studytimer.app.data.db.ActiveTimerStateEntity
+import com.studytimer.app.data.db.CompletionDraftEntity
+import com.studytimer.app.data.db.StudySessionEntity
+import com.studytimer.app.data.db.StudyTimerDatabase
+import com.studytimer.app.data.os.AlarmSchedulePrecision
+import com.studytimer.app.data.os.AlarmScheduler
+import com.studytimer.app.data.os.ClockProvider
+import com.studytimer.app.data.os.TimerNotifier
+import com.studytimer.app.data.prefs.UserPreferencesRepository
+import com.studytimer.app.domain.model.ActiveTimerState
+import com.studytimer.app.domain.model.CompletionDraft
+import com.studytimer.app.domain.model.StudySession
+import com.studytimer.app.domain.model.TimerMode
+import com.studytimer.app.domain.export.StudyDataExportSnapshot
+import com.studytimer.app.domain.export.StudyDataExporter
+import com.studytimer.app.domain.model.TimerPolicy
+import com.studytimer.app.domain.timer.EngineEffect
+import com.studytimer.app.domain.timer.TimerCommand
+import com.studytimer.app.domain.timer.TimerEngine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class BulkEraseResult(
+    val sessionsDeleted: Int,
+    val subjectsDeleted: Int,
+    val draftsDeleted: Int,
+)
+
+class TimerRepository(
+    private val database: StudyTimerDatabase,
+    private val preferences: UserPreferencesRepository,
+    val clockProvider: ClockProvider,
+    private val alarmScheduler: AlarmScheduler,
+    private val notifier: TimerNotifier,
+    private val engine: TimerEngine = TimerEngine(),
+) {
+    private val mutex = Mutex()
+
+    private val _exactAlarmGranted = MutableStateFlow(alarmScheduler.canScheduleExactAlarms())
+    val exactAlarmGranted: StateFlow<Boolean> = _exactAlarmGranted.asStateFlow()
+
+    private val _lastAlarmPrecision = MutableStateFlow<AlarmSchedulePrecision?>(null)
+    val lastAlarmPrecision: StateFlow<AlarmSchedulePrecision?> = _lastAlarmPrecision.asStateFlow()
+
+    val activeTimerStateFlow: Flow<ActiveTimerState> = database.activeTimerDao().observe().map { entity ->
+        entity?.toDomain() ?: ActiveTimerState.initial()
+    }
+
+    val pendingDraftsFlow: Flow<List<CompletionDraft>> = database.completionDraftDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val savedSessionsFlow: Flow<List<StudySession>> = database.studySessionDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val subjectsFlow: Flow<List<com.studytimer.app.domain.model.Subject>> = database.subjectDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val lastSelectedSubjectIdFlow: Flow<String?> = preferences.lastSelectedSubjectIdFlow
+
+    val preferencesSnapshotFlow: Flow<com.studytimer.app.domain.model.TimerPreferencesSnapshot> =
+        preferences.preferencesSnapshotFlow
+
+    val appearanceSettingsFlow: Flow<com.studytimer.app.domain.model.AppearanceSettings> =
+        preferences.appearanceSettingsFlow
+
+    val alertSettingsFlow: Flow<com.studytimer.app.domain.model.AlertSettings> =
+        preferences.alertSettingsFlow
+
+    val timerPolicyFlow: Flow<TimerPolicy> = preferences.timerPolicyFlow
+
+    fun refreshExactAlarmStatus(): Boolean {
+        val granted = alarmScheduler.canScheduleExactAlarms()
+        _exactAlarmGranted.value = granted
+        return granted
+    }
+
+    suspend fun start() = execute(TimerCommand.Start)
+    suspend fun pause() = execute(TimerCommand.Pause)
+    suspend fun resume() = execute(TimerCommand.Resume)
+    suspend fun reset() = execute(TimerCommand.Reset)
+    suspend fun finishEarly() = execute(TimerCommand.FinishEarly)
+    suspend fun skipPhase() = execute(TimerCommand.SkipPhase)
+    suspend fun stopCycle() = execute(TimerCommand.StopCycle)
+    suspend fun selectMode(mode: TimerMode) = execute(TimerCommand.SelectMode(mode))
+    suspend fun dismissRecoveryNotice() = execute(TimerCommand.DismissRecoveryNotice)
+
+    suspend fun setCustomCountdownMinutes(minutes: Int) {
+        preferences.setCustomCountdownMinutes(minutes)
+        syncIdlePolicy()
+    }
+
+    suspend fun updateBaseConfig(config: com.studytimer.app.domain.model.TimerConfig) {
+        preferences.updateBaseConfig(config)
+        syncIdlePolicy()
+    }
+
+    suspend fun updateBaseAutoTransitions(autoStartBreak: Boolean, autoStartNextFocus: Boolean) {
+        preferences.updateBaseAutoTransitions(autoStartBreak, autoStartNextFocus)
+        syncIdlePolicy()
+    }
+
+    suspend fun resetBaseConfigToClassic() {
+        preferences.resetBaseConfigToClassic()
+        syncIdlePolicy()
+    }
+
+    suspend fun selectPreset(presetId: String?) {
+        preferences.selectPreset(presetId)
+        syncIdlePolicy()
+    }
+
+    suspend fun createPreset(
+        name: String,
+        config: com.studytimer.app.domain.model.TimerConfig,
+        activateImmediately: Boolean = true,
+    ): com.studytimer.app.domain.model.TimerPreset {
+        val created = preferences.createPreset(name, config, activateImmediately)
+        syncIdlePolicy()
+        return created
+    }
+
+    suspend fun updatePreset(
+        presetId: String,
+        name: String,
+        config: com.studytimer.app.domain.model.TimerConfig,
+    ): Boolean {
+        val ok = preferences.updatePreset(presetId, name, config)
+        if (ok) syncIdlePolicy()
+        return ok
+    }
+
+    suspend fun deletePreset(presetId: String): Boolean {
+        val ok = preferences.deletePreset(presetId)
+        if (ok) syncIdlePolicy()
+        return ok
+    }
+
+    suspend fun setThemeMode(mode: com.studytimer.app.domain.model.ThemeMode) {
+        preferences.setThemeMode(mode)
+    }
+
+    suspend fun setAccentPalette(palette: com.studytimer.app.domain.model.AccentPalette) {
+        preferences.setAccentPalette(palette)
+    }
+
+    suspend fun setKeepScreenOnWhileRunning(enabled: Boolean) {
+        preferences.setKeepScreenOnWhileRunning(enabled)
+    }
+
+    suspend fun setCompletionSound(sound: com.studytimer.app.domain.model.CompletionSound) {
+        preferences.setCompletionSound(sound)
+        notifier.ensureChannels(preferences.currentAlertSettings())
+    }
+
+    suspend fun setCompletionVibration(enabled: Boolean) {
+        preferences.setCompletionVibration(enabled)
+        notifier.ensureChannels(preferences.currentAlertSettings())
+    }
+
+    /**
+     * Reads subjects and saved sessions inside a single serialized Room transaction so the
+     * exported JSON archive is point-in-time consistent.
+     */
+    suspend fun createExportSnapshot(
+        appPackage: String,
+        appVersionName: String,
+    ): StudyDataExportSnapshot = mutex.withLock {
+        val nowWallMs = clockProvider.sample().wallClockMs
+        val (subjects, sessions) = database.withTransaction {
+            val subs = database.subjectDao().getAll().map { it.toDomain() }
+            val sess = database.studySessionDao().getAll().map { it.toDomain() }
+            subs to sess
+        }
+        StudyDataExporter.exportToJson(
+            subjects = subjects,
+            sessions = sessions,
+            exportedAtWallMs = nowWallMs,
+            appPackage = appPackage,
+            appVersionName = appVersionName,
+        )
+    }
+
+    /**
+     * Atomically erases study data (sessions, subjects, completion drafts, recent subject, and
+     * active timer state) under [mutex] and a single Room transaction, cancelling any pending
+     * completion alarm and bumping `generation` so a previously queued alarm broadcast can never
+     * resurrect a draft or session. Preserves user appearance, alert, base timer, and preset prefs.
+     */
+    suspend fun eraseAllStudyData(): BulkEraseResult = mutex.withLock {
+        val policy = preferences.currentPolicy()
+        val result = database.withTransaction {
+            val current = database.activeTimerDao().get()?.toDomain()
+                ?: ActiveTimerState.initial(policy = policy)
+            val resetState = ActiveTimerState.initial(mode = current.mode, policy = policy).copy(
+                generation = current.generation + 1L,
+            )
+            database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(resetState))
+            val draftsDeleted = database.completionDraftDao().deleteAll()
+            val sessionsDeleted = database.studySessionDao().deleteAll()
+            val subjectsDeleted = database.subjectDao().deleteAll()
+            BulkEraseResult(
+                sessionsDeleted = sessionsDeleted,
+                subjectsDeleted = subjectsDeleted,
+                draftsDeleted = draftsDeleted,
+            )
+        }
+        alarmScheduler.cancel()
+        preferences.setLastSelectedSubjectId(null)
+        result
+    }
+
+    /**
+     * Propagates the effective policy to Room ONLY when the active timer is IDLE.
+     * Running and paused segments are strictly untouched.
+     */
+    private suspend fun syncIdlePolicy() {
+        val updatedPolicy = preferences.currentPolicy()
+        execute(TimerCommand.ApplyPolicyToIdle(updatedPolicy))
+    }
+
+    suspend fun reconcile() {
+        refreshExactAlarmStatus()
+        execute(TimerCommand.Reconcile)
+    }
+
+    suspend fun reevaluateAlarmScheduling() {
+        refreshExactAlarmStatus()
+        execute(TimerCommand.Reconcile)
+    }
+
+    suspend fun handleAlarm(segmentId: String, generation: Long) {
+        refreshExactAlarmStatus()
+        execute(TimerCommand.AlarmFired(segmentId = segmentId, generation = generation))
+    }
+
+    /**
+     * Atomically consumes a [CompletionDraft] and inserts a [StudySession] with the same
+     * stable [completionId]. Duplicate calls are harmless no-ops.
+     */
+    suspend fun saveDraft(
+        completionId: String,
+        subjectId: String? = null,
+        topic: String? = null,
+        notes: String? = null,
+    ): Boolean = mutex.withLock {
+        val candidateSubjectId = subjectId?.takeIf { it.isNotBlank() }
+        var savedSubjectId: String? = null
+        val saved = database.withTransaction {
+            val draftEntity = database.completionDraftDao().getById(completionId)
+                ?: return@withTransaction false
+            val draft = draftEntity.toDomain()
+            val verifiedSubjectId = if (candidateSubjectId != null && database.subjectDao().getById(candidateSubjectId) != null) {
+                candidateSubjectId
+            } else {
+                null
+            }
+            savedSubjectId = verifiedSubjectId
+            val session = StudySession(
+                id = draft.completionId,
+                mode = draft.mode,
+                completionStatus = draft.completionStatus,
+                startedAtWallMs = draft.startedAtWallMs,
+                endedAtWallMs = draft.endedAtWallMs,
+                plannedDurationMs = draft.plannedDurationMs,
+                durationMs = draft.actualDurationMs,
+                subjectId = verifiedSubjectId,
+                topic = topic?.trim()?.takeIf { it.isNotEmpty() },
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                isManualEntry = false,
+            )
+            database.studySessionDao().insertIgnore(StudySessionEntity.fromDomain(session))
+            database.completionDraftDao().deleteById(completionId)
+            true
+        }
+        if (saved) {
+            preferences.setLastSelectedSubjectId(savedSubjectId)
+        }
+        saved
+    }
+
+    suspend fun discardDraft(completionId: String): Boolean = mutex.withLock {
+        database.withTransaction {
+            database.completionDraftDao().deleteById(completionId) > 0
+        }
+    }
+
+    private suspend fun execute(command: TimerCommand) = mutex.withLock {
+        val policy = preferences.currentPolicy()
+        val sample = clockProvider.sample()
+
+        val effects = database.withTransaction {
+            val current = database.activeTimerDao().get()?.toDomain()
+                ?: ActiveTimerState.initial(policy = policy)
+            val result = engine.reduce(
+                state = current,
+                command = command,
+                sample = sample,
+                policy = policy,
+            )
+            database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(result.state))
+            result.effects.forEach { effect ->
+                if (effect is EngineEffect.PersistDraft) {
+                    database.completionDraftDao().insertIgnore(
+                        CompletionDraftEntity.fromDomain(effect.draft)
+                    )
+                }
+            }
+            result.effects
+        }
+
+        // Execute OS side effects after the Room transaction has committed cleanly.
+        effects.forEach { effect ->
+            when (effect) {
+                is EngineEffect.ScheduleAlarm -> {
+                    val precision = alarmScheduler.schedule(
+                        triggerAtElapsedMs = effect.triggerAtElapsedMs,
+                        segmentId = effect.segmentId,
+                        generation = effect.generation,
+                    )
+                    _lastAlarmPrecision.value = precision
+                    _exactAlarmGranted.value = alarmScheduler.canScheduleExactAlarms()
+                }
+
+                EngineEffect.CancelAlarm -> {
+                    alarmScheduler.cancel()
+                }
+
+                is EngineEffect.ShowCompletionNotification -> {
+                    val alertSettings = preferences.currentAlertSettings()
+                    notifier.showCompletionNotification(
+                        completedPhase = effect.completedPhase,
+                        nextPhase = effect.nextPhase,
+                        completionId = effect.completionId,
+                        alertSettings = alertSettings,
+                    )
+                }
+
+                is EngineEffect.PersistDraft -> Unit // Already committed inside the Room transaction.
+            }
+        }
+    }
+}

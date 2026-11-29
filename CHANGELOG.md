@@ -1,0 +1,47 @@
+# Changelog
+
+All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
+
+## Slice 5 — Local Data Ownership & Final Documentation
+- Added pure Kotlin versioned UTF-8 JSON archive serializer (`domain/export/StudyDataExporter.kt`, `schemaVersion = 1`) exporting saved subjects and sessions with exact timestamps, durations, IDs, status, subject linkage, optional topic/notes, and manual-entry flag.
+- Added **Settings > Data & Privacy** with user-directed SAF `CreateDocument` JSON export (no storage permissions, no temp files, explicit success/cancel/error feedback) and confirmed bulk **Erase Study Data** coordinated through `TimerRepository` mutex + Room transaction + alarm cancellation + bumped timer generation (preserving app preferences).
+- Updated `CompanionViewModel` to clear any retained study plan referencing a deleted subject.
+- Added `StudyDataExporterTest` and a bulk-erase queued-alarm non-resurrection test in `TimerEngineTest`.
+- Added `README.md`, `PRIVACY.md`, `CHANGELOG.md`, `MY_LEARNING_TASK.md`, `LEARNING_MAP.md`, and refreshed `ARCHITECTURE.md`.
+
+## Slice 4 — Offline Study Companion
+- Added pure Kotlin `StudyCompanionProvider` interface and `LocalStudyCompanionProvider` (`domain/companion/StudyCompanionProvider.kt`) for exact-budget study-block planning, chapter/section distribution, and recent/weekly history summaries reusing `StudyStatisticsCalculator`.
+- Replaced the Companion placeholder tab with `CompanionScreen` and `CompanionViewModel` (`Local • Offline` indicator, accountability summary, block planner, and non-disruptive Focus shortcut).
+- Added `StudyCompanionProviderTest` covering budget math, short/invalid inputs, section distribution, and summary states.
+
+## Slice 3C & Follow-Up — Local Alert Controls, Stable Sound URIs & Contrast Fixes
+- Added persistent completion sound choices (`System Default`, `Gentle Chime`, `Soft Bell`, `Silent`) with bundled local WAV tones (`res/raw/chime_gentle.wav`, `res/raw/bell_soft.wav`) and independent vibration control mapped to stable Android notification channels (`AlertChannelResolver`).
+- Switched bundled channel sound URIs to resource-name URIs (`android.resource://<pkg>/raw/<name>`) so persisted channels survive future AAPT numeric ID reassignment.
+- Updated `Theme.kt` dark/light muted text tokens and Light+Emerald break accent to meet >= 4.5:1 WCAG contrast on standard surfaces.
+- Added `AlertModelsTest`.
+
+## Slice 3B — Appearance, Accents & Screen Behavior
+- Added persistent **Dark** (first-launch default), **Light**, and live **System** theme modes, four contrast-safe accent palettes (`Indigo`, `Emerald`, `Amber`, `Rose`), and optional foreground-only `FLAG_KEEP_SCREEN_ON` while a timer is running.
+- Unified semantic color tokens across Focus, Stats, Companion, and Settings and exposed labelled toggleable rows for accessibility.
+- Added `AppearanceModelsTest`.
+
+## Slice 3A — Timer Settings & Saved Local Presets
+- Added Settings controls for base Pomodoro durations, long-break interval, custom countdown default, optional auto-start break / next focus, and named local presets with quick switching on Focus.
+- Enforced strict non-interference: changing preferences or presets never mutates an already running or paused segment and applies cleanly to future phases.
+- Added `TimerPresetValidatorTest` and policy/preset regression tests in `TimerEngineTest`.
+
+## Slice 2B & Follow-Up — Local Calendar Statistics & Charts
+- Added pure Kotlin `StudyStatisticsCalculator` (`Today`, `This week`, `This month`, `All time`) with local half-open calendar boundaries, Monday week start, DST-safe buckets, subject breakdown including `Unassigned`, and shared weekly totals alongside the reserved weekly-goal learning seam.
+- Built interactive daily/weekly charts with automatic initial viewport scrolling so the default highlighted date is immediately visible.
+- Added `StudyStatisticsCalculatorTest`.
+
+## Slice 2A & Follow-Up — Local Session History, Subjects & Timing Preservation
+- Added Room-backed Session History, manual session entry, edit/delete flows, Subject CRUD (`ON DELETE SET NULL`), and optional subject selection with most-recent reuse in the Focus quick-save sheet.
+- Added `StudyDataValidator.validateSessionEdit(...)` with opt-in duration and date/time overrides so metadata-only edits preserve recorded millisecond timing bit-for-bit.
+- Added `StudyDataValidatorTest`.
+
+## Slice 1 & Review Fixes — Android Foundation & Reliable Focus Timer
+- Bootstrapped native Kotlin/Compose Gradle wrapper project (`compileSdk 35`, `minSdk 26`), Room v1 schema (`active_timer_state`, `completion_drafts`, `study_sessions`, `subjects`), and Preferences DataStore.
+- Implemented pure Kotlin `TimerEngine` (Pomodoro 25/5/15, Custom Countdown, Stopwatch), dual-clock recovery (`elapsedRealtime` + boot-count/wall-clock fallback), `AlarmManager` exact/inexact scheduling, completion notifications, and atomic completion drafts.
+- Hardened privacy and UX per review: disabled automatic Android backup (`allowBackup="false"` + XML exclusion rules), kept Start one-tap with no notification permission modal, restricted Skip strictly to break phases, and enforced ordered timestamps on backward clock jumps.
+- Established reserved owner learning seam in `domain/learning/WeeklyGoalProgressCalculator.kt` and initial `TimerEngineTest` / `WeeklyGoalProgressCalculatorTest` suites.

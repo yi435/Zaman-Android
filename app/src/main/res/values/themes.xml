@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.StudyTimer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF0E1015</item>
+        <item name="android:navigationBarColor">#FF12151C</item>
+        <item name="android:windowBackground">#FF0E1015</item>
+    </style>
+</resources>

@@ -1,0 +1,202 @@
+package com.studytimer.app.ui.history
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.studytimer.app.data.repository.SessionMutationResult
+import com.studytimer.app.data.repository.StudyHistoryRepository
+import com.studytimer.app.data.repository.SubjectMutationResult
+import com.studytimer.app.domain.learning.WeeklyGoalInput
+import com.studytimer.app.domain.learning.WeeklyGoalProgress
+import com.studytimer.app.domain.learning.WeeklyGoalProgressCalculator
+import com.studytimer.app.domain.model.StudySession
+import com.studytimer.app.domain.model.Subject
+import com.studytimer.app.domain.stats.StatsRange
+import com.studytimer.app.domain.stats.StudyStatisticsCalculator
+import com.studytimer.app.domain.stats.StudyStatisticsSnapshot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+
+private data class ClockContext(
+    val wallClockMs: Long,
+    val zoneId: ZoneId,
+)
+
+data class HistoryUiState(
+    val sessions: List<StudySession> = emptyList(),
+    val subjects: List<Subject> = emptyList(),
+    val subjectsById: Map<String, Subject> = emptyMap(),
+    val lastSelectedSubjectId: String? = null,
+    val selectedRange: StatsRange = StatsRange.THIS_WEEK,
+    val stats: StudyStatisticsSnapshot = StudyStatisticsCalculator.calculate(
+        sessions = emptyList(),
+        subjects = emptyList(),
+        range = StatsRange.THIS_WEEK,
+        nowWallMs = System.currentTimeMillis(),
+        zoneId = ZoneId.systemDefault(),
+    ),
+    val weeklyGoalProgress: WeeklyGoalProgress = WeeklyGoalProgress.NotImplemented(0),
+)
+
+class HistoryViewModel(
+    private val repository: StudyHistoryRepository,
+    private val weeklyGoalCalculator: WeeklyGoalProgressCalculator,
+) : ViewModel() {
+
+    private val selectedRangeFlow = MutableStateFlow(StatsRange.THIS_WEEK)
+    private val clockContextFlow = MutableStateFlow(currentClockContext())
+
+    val uiState: StateFlow<HistoryUiState> = combine(
+        repository.sessionsFlow,
+        repository.subjectsFlow,
+        repository.lastSelectedSubjectIdFlow,
+        selectedRangeFlow,
+        clockContextFlow,
+    ) { sessions, subjects, lastSubjectId, range, clockCtx ->
+        val stats = StudyStatisticsCalculator.calculate(
+            sessions = sessions,
+            subjects = subjects,
+            range = range,
+            nowWallMs = clockCtx.wallClockMs,
+            zoneId = clockCtx.zoneId,
+        )
+        val goalProgress = weeklyGoalCalculator.calculate(
+            WeeklyGoalInput(
+                actualWeeklyMinutes = stats.thisWeekActualMinutes,
+                targetWeeklyMinutes = DEFAULT_WEEKLY_GOAL_MINUTES,
+            )
+        )
+        HistoryUiState(
+            sessions = sessions,
+            subjects = subjects,
+            subjectsById = subjects.associateBy { it.id },
+            lastSelectedSubjectId = lastSubjectId,
+            selectedRange = range,
+            stats = stats,
+            weeklyGoalProgress = goalProgress,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = HistoryUiState(),
+    )
+
+    fun selectRange(range: StatsRange) {
+        refreshClockContext()
+        selectedRangeFlow.value = range
+    }
+
+    fun refreshClockContext() {
+        clockContextFlow.value = currentClockContext()
+    }
+
+    private fun currentClockContext(): ClockContext = ClockContext(
+        wallClockMs = repository.clockProvider.sample().wallClockMs,
+        zoneId = ZoneId.systemDefault(),
+    )
+
+    fun addSubject(rawName: String, onResult: (SubjectMutationResult) -> Unit) {
+        viewModelScope.launch {
+            onResult(repository.addSubject(rawName))
+        }
+    }
+
+    fun renameSubject(subjectId: String, rawName: String, onResult: (SubjectMutationResult) -> Unit) {
+        viewModelScope.launch {
+            onResult(repository.renameSubject(subjectId, rawName))
+        }
+    }
+
+    fun countSessionsForSubject(subjectId: String, onCount: (Int) -> Unit) {
+        viewModelScope.launch {
+            onCount(repository.countSessionsForSubject(subjectId))
+        }
+    }
+
+    fun deleteSubject(subjectId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteSubject(subjectId)
+            onDone()
+        }
+    }
+
+    fun addManualSession(
+        durationMinutesText: String,
+        dateIso: String,
+        timeHm: String,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            refreshClockContext()
+            onResult(
+                repository.addManualSession(
+                    durationMinutesText = durationMinutesText,
+                    dateIso = dateIso,
+                    timeHm = timeHm,
+                    subjectId = subjectId,
+                    topic = topic,
+                    notes = notes,
+                )
+            )
+        }
+    }
+
+    fun updateSession(
+        sessionId: String,
+        newDurationMinutesText: String?,
+        newDateIso: String?,
+        newTimeHm: String?,
+        subjectId: String?,
+        topic: String,
+        notes: String,
+        onResult: (SessionMutationResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            refreshClockContext()
+            onResult(
+                repository.updateSession(
+                    sessionId = sessionId,
+                    newDurationMinutesText = newDurationMinutesText,
+                    newDateIso = newDateIso,
+                    newTimeHm = newTimeHm,
+                    subjectId = subjectId,
+                    topic = topic,
+                    notes = notes,
+                )
+            )
+        }
+    }
+
+    fun deleteSession(sessionId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            refreshClockContext()
+            repository.deleteSession(sessionId)
+            onDone()
+        }
+    }
+
+    companion object {
+        private const val DEFAULT_WEEKLY_GOAL_MINUTES = 300
+
+        fun factory(
+            repository: StudyHistoryRepository,
+            weeklyGoalCalculator: WeeklyGoalProgressCalculator,
+        ): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    HistoryViewModel(
+                        repository = repository,
+                        weeklyGoalCalculator = weeklyGoalCalculator,
+                    ) as T
+            }
+    }
+}

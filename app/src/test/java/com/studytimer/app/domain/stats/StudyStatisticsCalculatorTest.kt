@@ -1,0 +1,256 @@
+package com.studytimer.app.domain.stats
+
+import com.studytimer.app.domain.learning.computeActualWeeklyMinutes
+import com.studytimer.app.domain.model.CompletionStatus
+import com.studytimer.app.domain.model.StudySession
+import com.studytimer.app.domain.model.Subject
+import com.studytimer.app.domain.model.TimerMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+class StudyStatisticsCalculatorTest {
+
+    private fun session(
+        id: String,
+        endedAtWallMs: Long,
+        durationMs: Long,
+        subjectId: String? = null,
+        status: CompletionStatus = CompletionStatus.COMPLETED,
+        isManual: Boolean = false,
+        mode: TimerMode = TimerMode.POMODORO,
+    ): StudySession = StudySession(
+        id = id,
+        mode = mode,
+        completionStatus = status,
+        startedAtWallMs = endedAtWallMs - durationMs,
+        endedAtWallMs = endedAtWallMs,
+        plannedDurationMs = durationMs,
+        durationMs = durationMs,
+        subjectId = subjectId,
+        topic = null,
+        notes = null,
+        isManualEntry = isManual,
+    )
+
+    @Test
+    fun emptyInputReturnsZeroedStatsAndEmptyBreakdowns() {
+        val zone = ZoneOffset.UTC
+        val nowWall = LocalDateTime.of(2026, 11, 29, 15, 0).toInstant(zone).toEpochMilli()
+
+        for (range in StatsRange.entries) {
+            val snap = StudyStatisticsCalculator.calculate(
+                sessions = emptyList(),
+                subjects = emptyList(),
+                range = range,
+                nowWallMs = nowWall,
+                zoneId = zone,
+            )
+            assertEquals(0L, snap.totalDurationMs)
+            assertEquals(0, snap.savedSessionCount)
+            assertEquals(0, snap.completedSessionCount)
+            assertEquals(0, snap.finishedEarlyCount)
+            assertEquals(0, snap.manualSessionCount)
+            assertEquals(0L, snap.averageSessionDurationMs)
+            assertTrue(snap.subjectBreakdown.isEmpty())
+            assertEquals(0, snap.thisWeekActualMinutes)
+            assertEquals(0L, snap.dailyBuckets.sumOf { it.totalDurationMs })
+            assertEquals(0L, snap.weeklyBuckets.sumOf { it.totalDurationMs })
+            assertEquals(4, snap.recentWeeklyTrendBuckets.size)
+        }
+    }
+
+    @Test
+    fun rangeBoundariesRespectHalfOpenLocalCalendarDaysAndMondayWeekStart() {
+        val zone = ZoneOffset.UTC
+        // Sunday 2026-11-29 12:00 UTC -> Monday of this week is 2026-11-23
+        val nowWall = LocalDateTime.of(2026, 11, 29, 12, 0).toInstant(zone).toEpochMilli()
+
+        val prevSundayEnd = LocalDateTime.of(2026, 11, 22, 23, 59, 59, 999_000_000).toInstant(zone).toEpochMilli()
+        val mondayExactStart = LocalDateTime.of(2026, 11, 23, 0, 0, 0).toInstant(zone).toEpochMilli()
+        val todayExactStart = LocalDateTime.of(2026, 11, 29, 0, 0, 0).toInstant(zone).toEpochMilli()
+        val nextMondayExactStart = LocalDateTime.of(2026, 11, 30, 0, 0, 0).toInstant(zone).toEpochMilli()
+        val prevMonthEnd = LocalDateTime.of(2026, 10, 31, 23, 59, 59).toInstant(zone).toEpochMilli()
+
+        val sessions = listOf(
+            session("oct", prevMonthEnd, 60L * 60_000L),
+            session("prev-sun", prevSundayEnd, 30L * 60_000L),
+            session("mon-start", mondayExactStart, 20L * 60_000L),
+            session("today-start", todayExactStart, 25L * 60_000L),
+            session("next-mon-excl", nextMondayExactStart, 40L * 60_000L),
+        )
+
+        val todaySnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.TODAY, nowWall, zone)
+        assertEquals(25L * 60_000L, todaySnap.totalDurationMs)
+        assertEquals(1, todaySnap.savedSessionCount)
+        assertEquals(1, todaySnap.dailyBuckets.size)
+
+        val weekSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_WEEK, nowWall, zone)
+        assertEquals(45L * 60_000L, weekSnap.totalDurationMs)
+        assertEquals(2, weekSnap.savedSessionCount)
+        assertEquals(7, weekSnap.dailyBuckets.size)
+        assertEquals(LocalDate.of(2026, 11, 23), weekSnap.dailyBuckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 11, 29), weekSnap.dailyBuckets.last().startDate)
+        assertEquals(45L * 60_000L, weekSnap.dailyBuckets.sumOf { it.totalDurationMs })
+        // Weekly total matches computeActualWeeklyMinutes identically
+        val bounds = StudyStatisticsCalculator.computeBounds(StatsRange.THIS_WEEK, nowWall, zone)
+        assertEquals(
+            computeActualWeeklyMinutes(sessions, bounds.startWallMs!!, bounds.endWallMs!!),
+            weekSnap.thisWeekActualMinutes,
+        )
+        assertEquals(45, weekSnap.thisWeekActualMinutes)
+
+        val monthSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_MONTH, nowWall, zone)
+        assertEquals(115L * 60_000L, monthSnap.totalDurationMs) // prev-sun (30) + mon (20) + today (25) + Nov 30 (40)
+        assertEquals(30, monthSnap.dailyBuckets.size) // November has 30 days
+        assertEquals(115L * 60_000L, monthSnap.dailyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(115L * 60_000L, monthSnap.weeklyBuckets.sumOf { it.totalDurationMs })
+
+        val allSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.ALL_TIME, nowWall, zone)
+        assertEquals(175L * 60_000L, allSnap.totalDurationMs)
+        assertEquals(5, allSnap.savedSessionCount)
+    }
+
+    @Test
+    fun dstSpringForwardAndFallBackDaysUseTrueLocalCalendarBoundariesAndTimeZones() {
+        val nyZone = ZoneId.of("America/New_York")
+
+        // Spring-forward DST day in New York: 2026-03-08 (23-hour day!)
+        val springNow = LocalDateTime.of(2026, 3, 8, 12, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val springBounds = StudyStatisticsCalculator.computeBounds(StatsRange.TODAY, springNow, nyZone)
+        assertEquals(23L * 60L * 60L * 1000L, springBounds.endWallMs!! - springBounds.startWallMs!!)
+
+        // Fall-back DST day in New York: 2026-11-01 (25-hour day!)
+        val fallNow = LocalDateTime.of(2026, 11, 1, 12, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val fallBounds = StudyStatisticsCalculator.computeBounds(StatsRange.TODAY, fallNow, nyZone)
+        assertEquals(25L * 60L * 60L * 1000L, fallBounds.endWallMs!! - fallBounds.startWallMs!!)
+
+        // Session at 23:30 on 2026-11-01 New York is inside Today in NY, but already 2026-11-02 in UTC!
+        val lateNySessionWall = LocalDateTime.of(2026, 11, 1, 23, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val lateSession = session("dst-late", lateNySessionWall, 30L * 60_000L)
+
+        val nySnap = StudyStatisticsCalculator.calculate(listOf(lateSession), emptyList(), StatsRange.TODAY, fallNow, nyZone)
+        assertEquals(30L * 60_000L, nySnap.totalDurationMs)
+        assertEquals(1, nySnap.savedSessionCount)
+
+        val utcNowSameInstant = fallNow // Still 2026-11-01 17:00 UTC, whereas lateSession is 2026-11-02 04:30 UTC
+        val utcSnap = StudyStatisticsCalculator.calculate(listOf(lateSession), emptyList(), StatsRange.TODAY, utcNowSameInstant, ZoneOffset.UTC)
+        assertEquals(0L, utcSnap.totalDurationMs)
+        assertEquals(0, utcSnap.savedSessionCount)
+    }
+
+    @Test
+    fun tallyAverageAndCompletionCountsSeparateCompletedEarlyAndManualSessions() {
+        val zone = ZoneOffset.UTC
+        val nowWall = LocalDateTime.of(2026, 11, 29, 14, 0).toInstant(zone).toEpochMilli()
+
+        val sessions = listOf(
+            session("s1", nowWall - 3_600_000L, 25L * 60_000L, status = CompletionStatus.COMPLETED, isManual = false),
+            session("s2", nowWall - 2_400_000L, 10L * 60_000L, status = CompletionStatus.FINISHED_EARLY, isManual = false),
+            session("s3", nowWall - 1_200_000L, 45L * 60_000L, status = CompletionStatus.COMPLETED, isManual = true),
+            session("s4", nowWall - 600_000L, 20L * 60_000L, status = CompletionStatus.COMPLETED, isManual = false, mode = TimerMode.STOPWATCH),
+        )
+
+        val snap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.TODAY, nowWall, zone)
+        assertEquals(100L * 60_000L, snap.totalDurationMs)
+        assertEquals(4, snap.savedSessionCount)
+        assertEquals(3, snap.completedSessionCount)
+        assertEquals(1, snap.finishedEarlyCount)
+        assertEquals(1, snap.manualSessionCount)
+        assertEquals(25L * 60_000L, snap.averageSessionDurationMs)
+    }
+
+    @Test
+    fun subjectBreakdownGroupsNamedSubjectsAndMapsDeletedOrNullToUnassigned() {
+        val zone = ZoneOffset.UTC
+        val nowWall = LocalDateTime.of(2026, 11, 29, 14, 0).toInstant(zone).toEpochMilli()
+        val subjects = listOf(
+            Subject(id = "math", name = "Calculus", colorHex = 0xFF6C8CFFL, createdAtWallMs = 1_000L),
+            Subject(id = "os", name = "Operating Systems", colorHex = 0xFF4ADE80L, createdAtWallMs = 2_000L),
+        )
+        val sessions = listOf(
+            session("s1", nowWall - 4_000_000L, 30L * 60_000L, subjectId = "math"),
+            session("s2", nowWall - 3_000_000L, 20L * 60_000L, subjectId = "math"),
+            session("s3", nowWall - 2_000_000L, 25L * 60_000L, subjectId = "os"),
+            session("s4", nowWall - 1_000_000L, 15L * 60_000L, subjectId = null),
+            session("s5", nowWall - 500_000L, 10L * 60_000L, subjectId = "deleted-subject-id"),
+        )
+
+        val snap = StudyStatisticsCalculator.calculate(sessions, subjects, StatsRange.TODAY, nowWall, zone)
+        assertEquals(3, snap.subjectBreakdown.size)
+
+        // Sorted descending by totalDurationMs: Calculus (50m), Operating Systems (25m), Unassigned (25m, named before Unassigned on tie)
+        assertEquals("math", snap.subjectBreakdown[0].subjectId)
+        assertEquals(50L * 60_000L, snap.subjectBreakdown[0].totalDurationMs)
+        assertEquals(2, snap.subjectBreakdown[0].sessionCount)
+        assertEquals(0.50f, snap.subjectBreakdown[0].shareFraction, 0.001f)
+
+        assertEquals("os", snap.subjectBreakdown[1].subjectId)
+        assertEquals(25L * 60_000L, snap.subjectBreakdown[1].totalDurationMs)
+
+        assertEquals(null, snap.subjectBreakdown[2].subjectId)
+        assertEquals(StudyStatisticsCalculator.UNASSIGNED_SUBJECT_NAME, snap.subjectBreakdown[2].subjectName)
+        assertEquals(25L * 60_000L, snap.subjectBreakdown[2].totalDurationMs)
+        assertEquals(2, snap.subjectBreakdown[2].sessionCount)
+        assertEquals(0.25f, snap.subjectBreakdown[2].shareFraction, 0.001f)
+    }
+
+    @Test
+    fun archivedDateRangesRemainChronologicalInAllTimeWithoutEmptyYearGaps() {
+        val zone = ZoneOffset.UTC
+        val nowWall = LocalDateTime.of(2026, 11, 29, 14, 0).toInstant(zone).toEpochMilli()
+
+        val mar2025 = LocalDateTime.of(2025, 3, 12, 10, 0).toInstant(zone).toEpochMilli()
+        val jan2026 = LocalDateTime.of(2026, 1, 15, 16, 0).toInstant(zone).toEpochMilli()
+        val nov2026 = LocalDateTime.of(2026, 11, 28, 11, 0).toInstant(zone).toEpochMilli()
+
+        // Input intentionally unsorted to confirm chronological bucket ordering
+        val sessions = listOf(
+            session("a3", nov2026, 40L * 60_000L),
+            session("a1", mar2025, 50L * 60_000L),
+            session("a2", jan2026, 30L * 60_000L),
+        )
+
+        val allSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.ALL_TIME, nowWall, zone)
+        assertEquals(120L * 60_000L, allSnap.totalDurationMs)
+        assertEquals(3, allSnap.dailyBuckets.size)
+        assertEquals(
+            listOf(LocalDate.of(2025, 3, 12), LocalDate.of(2026, 1, 15), LocalDate.of(2026, 11, 28)),
+            allSnap.dailyBuckets.map { it.startDate },
+        )
+        assertEquals(120L * 60_000L, allSnap.dailyBuckets.sumOf { it.totalDurationMs })
+
+        assertEquals(3, allSnap.weeklyBuckets.size)
+        assertTrue(allSnap.weeklyBuckets[0].startDate.isBefore(allSnap.weeklyBuckets[1].startDate))
+        assertTrue(allSnap.weeklyBuckets[1].startDate.isBefore(allSnap.weeklyBuckets[2].startDate))
+        assertEquals(120L * 60_000L, allSnap.weeklyBuckets.sumOf { it.totalDurationMs })
+    }
+
+    @Test
+    fun defaultHighlightAndScrollAnchorBringLateMonthSelectedBarIntoView() {
+        val zone = ZoneOffset.UTC
+        val nowWall = LocalDateTime.of(2026, 11, 29, 14, 0).toInstant(zone).toEpochMilli()
+
+        // Pixel 7 repro scenario: Nov 1 (15m), Nov 28 (20m), Nov 29 (10m) in a 30-day November
+        val sessions = listOf(
+            session("nov1", LocalDateTime.of(2026, 11, 1, 10, 0).toInstant(zone).toEpochMilli(), 15L * 60_000L),
+            session("nov28", LocalDateTime.of(2026, 11, 28, 10, 0).toInstant(zone).toEpochMilli(), 20L * 60_000L),
+            session("nov29", LocalDateTime.of(2026, 11, 29, 10, 0).toInstant(zone).toEpochMilli(), 10L * 60_000L),
+        )
+        val monthSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_MONTH, nowWall, zone)
+        val selected = StudyStatisticsCalculator.defaultHighlightedBucketIndex(monthSnap.dailyBuckets)
+        assertEquals(28, selected) // 0-based index for Nov 29
+
+        val anchor = StudyStatisticsCalculator.initialScrollAnchorIndex(selected, monthSnap.dailyBuckets.size)
+        assertEquals(26, anchor) // Nov 27..30 visible, keeping Nov 28 & Nov 29 clearly in viewport
+
+        // Edge cases: early-month selection stays at 0, null selection stays at 0
+        assertEquals(0, StudyStatisticsCalculator.initialScrollAnchorIndex(0, 30))
+        assertEquals(0, StudyStatisticsCalculator.initialScrollAnchorIndex(1, 30))
+        assertEquals(0, StudyStatisticsCalculator.initialScrollAnchorIndex(null, 30))
+    }
+}
