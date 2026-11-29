@@ -4,6 +4,7 @@ enum class CompletionSound(val label: String) {
     SYSTEM_DEFAULT("Default"),
     GENTLE_CHIME("Chime"),
     SOFT_BELL("Soft Bell"),
+    CUSTOM("Custom"),
     SILENT("Silent");
 
     companion object {
@@ -15,7 +16,13 @@ enum class CompletionSound(val label: String) {
 data class AlertSettings(
     val completionSound: CompletionSound = CompletionSound.SYSTEM_DEFAULT,
     val vibrationEnabled: Boolean = true,
-)
+    val customSoundFileName: String? = null,
+    val customSoundDisplayName: String? = null,
+    val customSoundRevision: Long = 0L,
+) {
+    val hasCustomSound: Boolean
+        get() = !customSoundFileName.isNullOrBlank() && customSoundRevision > 0L
+}
 
 data class NotificationChannelSpec(
     val channelId: String,
@@ -24,52 +31,80 @@ data class NotificationChannelSpec(
     val sound: CompletionSound,
     val vibrationEnabled: Boolean,
     val highPriority: Boolean,
+    val customSoundFileName: String? = null,
 )
 
 /**
  * Maps each (sound, vibration) pair to an immutable, stable Android NotificationChannel ID.
- * Preserves the Slice 1 `"timer_completions"` channel ID for the default `(SYSTEM_DEFAULT, true)`
- * configuration so upgrades retain prior channel settings and user overrides.
+ * - Preserves the Slice 1 `"timer_completions"` and all built-in channel IDs untouched so upgrades
+ *   retain prior channel settings and user overrides.
+ * - Uses revisioned channel IDs (`timer_completions_custom_v{rev}_vib|_novib`) for user-imported
+ *   local sounds because Android NotificationChannel sounds are immutable once created.
+ * - Falls back safely to `SYSTEM_DEFAULT` if `CUSTOM` is selected without an imported file so
+ *   visual completion notifications never fail.
  */
 object AlertChannelResolver {
     const val DEFAULT_CHANNEL_ID = "timer_completions"
 
+    fun customChannelId(revision: Long, vibrationEnabled: Boolean): String =
+        if (vibrationEnabled) {
+            "timer_completions_custom_v${revision}_vib"
+        } else {
+            "timer_completions_custom_v${revision}_novib"
+        }
+
     fun resolve(settings: AlertSettings): NotificationChannelSpec {
         val vib = settings.vibrationEnabled
-        val channelId = when (settings.completionSound) {
+        val effectiveSound = if (settings.completionSound == CompletionSound.CUSTOM && !settings.hasCustomSound) {
+            CompletionSound.SYSTEM_DEFAULT
+        } else {
+            settings.completionSound
+        }
+        val channelId = when (effectiveSound) {
             CompletionSound.SYSTEM_DEFAULT -> if (vib) DEFAULT_CHANNEL_ID else "timer_completions_default_novib"
             CompletionSound.GENTLE_CHIME -> if (vib) "timer_completions_chime_vib" else "timer_completions_chime_novib"
             CompletionSound.SOFT_BELL -> if (vib) "timer_completions_bell_vib" else "timer_completions_bell_novib"
+            CompletionSound.CUSTOM -> customChannelId(settings.customSoundRevision, vib)
             CompletionSound.SILENT -> if (vib) "timer_completions_silent_vib" else "timer_completions_silent_novib"
         }
+        val customLabel = settings.customSoundDisplayName?.takeIf { it.isNotBlank() } ?: "Custom"
         val name = when {
-            settings.completionSound == CompletionSound.SYSTEM_DEFAULT && vib ->
+            effectiveSound == CompletionSound.SYSTEM_DEFAULT && vib ->
                 "Timer Completions"
-            settings.completionSound == CompletionSound.SILENT && !vib ->
+            effectiveSound == CompletionSound.SILENT && !vib ->
                 "Timer Completions (Silent)"
+            effectiveSound == CompletionSound.CUSTOM -> {
+                val vibLabel = if (vib) "Vibrate" else "No Vibrate"
+                "Timer Completions ($customLabel, $vibLabel)"
+            }
             else -> {
                 val vibLabel = if (vib) "Vibrate" else "No Vibrate"
-                "Timer Completions (${settings.completionSound.label}, $vibLabel)"
+                "Timer Completions (${effectiveSound.label}, $vibLabel)"
             }
         }
         val description = when {
-            settings.completionSound == CompletionSound.SILENT && !vib ->
+            effectiveSound == CompletionSound.SILENT && !vib ->
                 "Visual completion alerts without sound or vibration."
-            settings.completionSound == CompletionSound.SILENT ->
+            effectiveSound == CompletionSound.SILENT ->
                 "Silent completion alerts with vibration."
+            effectiveSound == CompletionSound.CUSTOM && vib ->
+                "Completion alerts with custom sound ($customLabel) and vibration."
+            effectiveSound == CompletionSound.CUSTOM ->
+                "Completion alerts with custom sound ($customLabel) without vibration."
             vib ->
-                "Completion alerts with ${settings.completionSound.label.lowercase()} sound and vibration."
+                "Completion alerts with ${effectiveSound.label.lowercase()} sound and vibration."
             else ->
-                "Completion alerts with ${settings.completionSound.label.lowercase()} sound without vibration."
+                "Completion alerts with ${effectiveSound.label.lowercase()} sound without vibration."
         }
-        val highPriority = settings.completionSound != CompletionSound.SILENT || vib
+        val highPriority = effectiveSound != CompletionSound.SILENT || vib
         return NotificationChannelSpec(
             channelId = channelId,
             name = name,
             description = description,
-            sound = settings.completionSound,
+            sound = effectiveSound,
             vibrationEnabled = vib,
             highPriority = highPriority,
+            customSoundFileName = if (effectiveSound == CompletionSound.CUSTOM) settings.customSoundFileName else null,
         )
     }
 
@@ -80,6 +115,6 @@ object AlertChannelResolver {
     fun bundledSoundUriString(packageName: String, sound: CompletionSound): String? = when (sound) {
         CompletionSound.GENTLE_CHIME -> "android.resource://$packageName/raw/chime_gentle"
         CompletionSound.SOFT_BELL -> "android.resource://$packageName/raw/bell_soft"
-        CompletionSound.SYSTEM_DEFAULT, CompletionSound.SILENT -> null
+        CompletionSound.SYSTEM_DEFAULT, CompletionSound.CUSTOM, CompletionSound.SILENT -> null
     }
 }

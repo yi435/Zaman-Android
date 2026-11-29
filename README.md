@@ -14,10 +14,13 @@ A local-first native Android study timer (`applicationId = com.studytimer.app`) 
   - Plain **Total**, saved **Sessions**, and **Average** KPIs across **Today**, **This week**, **This month**, and **All time** using half-open local calendar boundaries and Monday week starts.
   - **Study Goals (7 Days)**: Set local 7-day hours/minutes targets per subject with exact progress and remaining time calculated from matching saved sessions (including manual and finished-early saves, excluding unsaved drafts).
   - Interactive daily/weekly charts, subject breakdown (including `Unassigned`), **Subjects** management (`ON DELETE SET NULL` for sessions, automatic cleanup of subject goals), **Log a session** manual entry, 3 recent sessions with **See all** full history, and a low-profile **One-off Study Block Planner** link.
-- **Settings & Data Ownership (`Settings` tab)**
-  - Dark (first-launch default), Light, and live System theme modes with 8 WCAG-verified accents (`Amber`, `Terracotta`, `Sage`, `Emerald`, `Indigo`, `Slate`, `Plum`, `Rose`).
-  - Editable base timer settings, named local presets, and completion sound (`System Default`, `Gentle Chime`, `Soft Bell`, `Silent`) + independent vibration mapped to stable Android notification channels.
-  - Explicit user-directed **Export JSON** via Android's Storage Access Framework (`CreateDocument`, `schemaVersion = 1` covering saved sessions and subjects; no in-app import) and confirmed **Erase Study Data** (erases sessions, subjects, 7-day study goals, pending drafts, recent subject, temporary one-session override, and active timer while preserving app preferences).
+- **Trimmed Settings, Global Transitions & Alert Controls (`Settings` tab)**
+  - **Timer Transitions (global)**: `Auto-start breaks` and `Auto-start next focus` switches near the top of Settings apply globally across all presets and modes once toggled (preserving upgraded users' prior preset/base flags until explicitly changed). Natural Pomodoro transitions stay intact, open-ended Focus timed breaks auto-resume the same count-up when enabled, and natural Countdown completions can auto-start the configured short break and transfer to open-ended Focus after the break when auto-next is on. Explicit **Finish** always stops cleanly; delayed recovery never fabricates catch-up sessions.
+  - **Notifications & Exact Alarms** status and controls near the top of Settings.
+  - **Alert Sound & Vibration**: Audible previews for built-in tones (`Default`, `Chime`, `Soft Bell`) and optional local audio import (`OpenDocument`, zero broad storage permissions) stored privately under `filesDir/custom_sounds/` and played via non-exported `FileProvider` (`${applicationId}.soundprovider`) through revisioned notification channels (`timer_completions_custom_v{rev}_[vib|novib]`) while preserving all prior built-in channels and visual notifications.
+  - **Appearance**: Dark (first-launch default), Light, and live System theme modes with 8 WCAG-verified accents (`Amber`, `Terracotta`, `Sage`, `Emerald`, `Indigo`, `Slate`, `Plum`, `Rose`).
+  - **Direct `Subjects` shortcut** and quiet **`Data & privacy`** drill-in housing SAF `CreateDocument` **Export JSON** (`schemaVersion = 1`: subjects & saved sessions; no in-app import) and confirmed **Erase Study Data**.
+  - All named preset create/select/edit/delete and base timing edit/reset (`25/5/15 · 30m`) controls live directly inside Focus mode's duration sheets.
 
 ## Tech Stack & Versions
 

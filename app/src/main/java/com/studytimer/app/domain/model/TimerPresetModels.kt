@@ -69,6 +69,8 @@ data class TimerPreferencesSnapshot(
     val presets: List<TimerPreset> = emptyList(),
     val activePresetId: String? = null,
     val oneSessionOverride: OneSessionOverride? = null,
+    val globalAutoStartBreak: Boolean? = null,
+    val globalAutoStartNextFocus: Boolean? = null,
 ) {
     val activePreset: TimerPreset?
         get() = activePresetId?.let { id -> presets.firstOrNull { it.id == id } }
@@ -77,8 +79,22 @@ data class TimerPreferencesSnapshot(
     val savedConfig: TimerConfig
         get() = activePreset?.config ?: baseConfig
 
+    /**
+     * Global transition switches apply across all presets once explicitly set.
+     * When null (existing upgraded users prior to touching the global switch), preserves the
+     * active preset's or base config's stored flag seamlessly.
+     */
+    val effectiveAutoStartBreak: Boolean
+        get() = globalAutoStartBreak ?: savedConfig.autoStartBreak
+
+    val effectiveAutoStartNextFocus: Boolean
+        get() = globalAutoStartNextFocus ?: savedConfig.autoStartNextFocus
+
     val savedPolicy: TimerPolicy
-        get() = savedConfig.toPolicy()
+        get() = savedConfig.toPolicy().copy(
+            autoStartBreak = effectiveAutoStartBreak,
+            autoStartNextFocus = effectiveAutoStartNextFocus,
+        )
 
     val hasOneSessionOverride: Boolean
         get() = oneSessionOverride != null
@@ -86,18 +102,26 @@ data class TimerPreferencesSnapshot(
     fun hasOneSessionOverrideFor(mode: TimerMode): Boolean =
         oneSessionOverride?.mode == mode
 
-    fun effectiveConfigFor(mode: TimerMode): TimerConfig =
-        if (oneSessionOverride != null && oneSessionOverride.mode == mode) {
+    fun effectiveConfigFor(mode: TimerMode): TimerConfig {
+        val raw = if (oneSessionOverride != null && oneSessionOverride.mode == mode) {
             oneSessionOverride.config
         } else {
             savedConfig
         }
+        return raw.copy(
+            autoStartBreak = effectiveAutoStartBreak,
+            autoStartNextFocus = effectiveAutoStartNextFocus,
+        )
+    }
 
     fun effectivePolicyFor(mode: TimerMode): TimerPolicy =
         effectiveConfigFor(mode).toPolicy()
 
     val effectiveConfig: TimerConfig
-        get() = oneSessionOverride?.config ?: savedConfig
+        get() = (oneSessionOverride?.config ?: savedConfig).copy(
+            autoStartBreak = effectiveAutoStartBreak,
+            autoStartNextFocus = effectiveAutoStartNextFocus,
+        )
 
     val effectivePolicy: TimerPolicy
         get() = effectiveConfig.toPolicy()

@@ -21,9 +21,15 @@ class AlertModelsTest {
     }
 
     @Test
-    fun allSoundAndVibrationCombinationsMapToUniqueStableChannelIds() {
+    fun allBuiltInSoundAndVibrationCombinationsMapToUniqueStableChannelIds() {
+        val builtIns = listOf(
+            CompletionSound.SYSTEM_DEFAULT,
+            CompletionSound.GENTLE_CHIME,
+            CompletionSound.SOFT_BELL,
+            CompletionSound.SILENT,
+        )
         val seenIds = mutableSetOf<String>()
-        for (sound in CompletionSound.entries) {
+        for (sound in builtIns) {
             for (vib in listOf(true, false)) {
                 val spec = AlertChannelResolver.resolve(AlertSettings(sound, vib))
                 assertTrue("Duplicate channelId: ${spec.channelId}", seenIds.add(spec.channelId))
@@ -33,7 +39,46 @@ class AlertModelsTest {
                 assertEquals(expectedHigh, spec.highPriority)
             }
         }
-        assertEquals(CompletionSound.entries.size * 2, seenIds.size)
+        assertEquals(builtIns.size * 2, seenIds.size)
+        // Verify exact legacy channel IDs are preserved untouched
+        assertEquals("timer_completions", AlertChannelResolver.resolve(AlertSettings(CompletionSound.SYSTEM_DEFAULT, true)).channelId)
+        assertEquals("timer_completions_default_novib", AlertChannelResolver.resolve(AlertSettings(CompletionSound.SYSTEM_DEFAULT, false)).channelId)
+        assertEquals("timer_completions_chime_vib", AlertChannelResolver.resolve(AlertSettings(CompletionSound.GENTLE_CHIME, true)).channelId)
+        assertEquals("timer_completions_bell_vib", AlertChannelResolver.resolve(AlertSettings(CompletionSound.SOFT_BELL, true)).channelId)
+        assertEquals("timer_completions_silent_novib", AlertChannelResolver.resolve(AlertSettings(CompletionSound.SILENT, false)).channelId)
+    }
+
+    @Test
+    fun customSoundResolvesToVersionedChannelIdsAndFallsBackSafelyWhenMissing() {
+        val withFileVib = AlertSettings(
+            completionSound = CompletionSound.CUSTOM,
+            vibrationEnabled = true,
+            customSoundFileName = "custom_alert_v3.mp3",
+            customSoundDisplayName = "Soft Harp.mp3",
+            customSoundRevision = 3L,
+        )
+        val specVib = AlertChannelResolver.resolve(withFileVib)
+        assertEquals("timer_completions_custom_v3_vib", specVib.channelId)
+        assertEquals(CompletionSound.CUSTOM, specVib.sound)
+        assertTrue(specVib.vibrationEnabled)
+        assertTrue(specVib.highPriority)
+
+        val specNoVib = AlertChannelResolver.resolve(withFileVib.copy(vibrationEnabled = false))
+        assertEquals("timer_completions_custom_v3_novib", specNoVib.channelId)
+        assertEquals(CompletionSound.CUSTOM, specNoVib.sound)
+        assertFalse(specNoVib.vibrationEnabled)
+        assertTrue(specNoVib.highPriority)
+
+        // Missing file or rev 0 falls back safely to SYSTEM_DEFAULT so visual notifications never break
+        val missing = AlertSettings(
+            completionSound = CompletionSound.CUSTOM,
+            vibrationEnabled = true,
+            customSoundFileName = null,
+            customSoundRevision = 0L,
+        )
+        val fallback = AlertChannelResolver.resolve(missing)
+        assertEquals("timer_completions", fallback.channelId)
+        assertEquals(CompletionSound.SYSTEM_DEFAULT, fallback.sound)
     }
 
     @Test
@@ -54,9 +99,10 @@ class AlertModelsTest {
     }
 
     @Test
-    fun storedSoundParsingFallsBackSafelyToSystemDefault() {
+    fun storedSoundParsingSupportsCustomAndFallsBackSafelyToSystemDefault() {
         assertEquals(CompletionSound.GENTLE_CHIME, CompletionSound.fromStored("gentle_chime"))
         assertEquals(CompletionSound.SOFT_BELL, CompletionSound.fromStored("SOFT_BELL"))
+        assertEquals(CompletionSound.CUSTOM, CompletionSound.fromStored("custom"))
         assertEquals(CompletionSound.SILENT, CompletionSound.fromStored("silent"))
         assertEquals(CompletionSound.SYSTEM_DEFAULT, CompletionSound.fromStored(null))
         assertEquals(CompletionSound.SYSTEM_DEFAULT, CompletionSound.fromStored("unknown_tone"))
@@ -74,6 +120,7 @@ class AlertModelsTest {
             AlertChannelResolver.bundledSoundUriString(pkg, CompletionSound.SOFT_BELL),
         )
         assertEquals(null, AlertChannelResolver.bundledSoundUriString(pkg, CompletionSound.SYSTEM_DEFAULT))
+        assertEquals(null, AlertChannelResolver.bundledSoundUriString(pkg, CompletionSound.CUSTOM))
         assertEquals(null, AlertChannelResolver.bundledSoundUriString(pkg, CompletionSound.SILENT))
     }
 }

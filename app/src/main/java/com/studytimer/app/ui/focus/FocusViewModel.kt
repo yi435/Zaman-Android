@@ -358,13 +358,128 @@ class FocusViewModel(
         }
     }
 
+    fun onCreatePreset(
+        rawName: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        countdownText: String,
+        onResult: (TimerPresetValidationResult) -> Unit,
+    ) {
+        val current = uiState.value
+        val existing = current.effectiveConfig
+        val result = TimerPresetValidator.validatePreset(
+            rawName = rawName,
+            focusMinutesText = focusText,
+            shortBreakMinutesText = shortBreakText,
+            longBreakMinutesText = longBreakText,
+            longBreakIntervalText = intervalText,
+            customCountdownMinutesText = countdownText,
+            autoStartBreak = existing.autoStartBreak,
+            autoStartNextFocus = existing.autoStartNextFocus,
+            existingPresets = current.presets,
+            excludePresetId = null,
+        )
+        if (result is TimerPresetValidationResult.Valid) {
+            viewModelScope.launch {
+                repository.createPreset(
+                    name = result.normalizedName,
+                    config = result.config,
+                    activateImmediately = true,
+                )
+                onResult(result)
+            }
+        } else {
+            onResult(result)
+        }
+    }
+
+    fun onUpdatePreset(
+        presetId: String,
+        rawName: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        countdownText: String,
+        onResult: (TimerPresetValidationResult) -> Unit,
+    ) {
+        val current = uiState.value
+        val existing = current.presets.firstOrNull { it.id == presetId }?.config ?: current.effectiveConfig
+        val result = TimerPresetValidator.validatePreset(
+            rawName = rawName,
+            focusMinutesText = focusText,
+            shortBreakMinutesText = shortBreakText,
+            longBreakMinutesText = longBreakText,
+            longBreakIntervalText = intervalText,
+            customCountdownMinutesText = countdownText,
+            autoStartBreak = existing.autoStartBreak,
+            autoStartNextFocus = existing.autoStartNextFocus,
+            existingPresets = current.presets,
+            excludePresetId = presetId,
+        )
+        if (result is TimerPresetValidationResult.Valid) {
+            viewModelScope.launch {
+                repository.updatePreset(
+                    presetId = presetId,
+                    name = result.normalizedName,
+                    config = result.config,
+                )
+                if (presetId == current.activePresetId) {
+                    repository.clearOneSessionOverride()
+                }
+                onResult(result)
+            }
+        } else {
+            onResult(result)
+        }
+    }
+
+    fun onDeletePreset(presetId: String) = viewModelScope.launch {
+        repository.deletePreset(presetId)
+    }
+
+    fun onResetBaseToClassic() = viewModelScope.launch {
+        repository.resetBaseConfigToClassic()
+        repository.selectPreset(null)
+    }
+
     fun onSaveInlineCountdown(
         scope: InlineEditScope,
+        presetNameText: String,
         countdownMinutesText: String,
         onResult: (errorSummary: String?) -> Unit,
     ) {
         val current = uiState.value
         val existing = current.effectiveConfig
+        if (scope == InlineEditScope.SAVE_AS_NEW_PRESET) {
+            val validation = TimerPresetValidator.validatePreset(
+                rawName = presetNameText,
+                focusMinutesText = existing.focusMinutes.toString(),
+                shortBreakMinutesText = existing.shortBreakMinutes.toString(),
+                longBreakMinutesText = existing.longBreakMinutes.toString(),
+                longBreakIntervalText = existing.longBreakInterval.toString(),
+                customCountdownMinutesText = countdownMinutesText,
+                autoStartBreak = existing.autoStartBreak,
+                autoStartNextFocus = existing.autoStartNextFocus,
+                existingPresets = current.presets,
+            )
+            when (validation) {
+                is TimerPresetValidationResult.Invalid -> {
+                    val msg = listOfNotNull(validation.nameError, validation.countdownError)
+                        .firstOrNull() ?: "Check the preset name and countdown minutes."
+                    onResult(msg)
+                }
+                is TimerPresetValidationResult.Valid -> {
+                    viewModelScope.launch {
+                        repository.createPreset(validation.normalizedName, validation.config, activateImmediately = true)
+                        onResult(null)
+                    }
+                }
+            }
+            return
+        }
         val validation = TimerPresetValidator.validateConfig(
             focusMinutesText = existing.focusMinutes.toString(),
             shortBreakMinutesText = existing.shortBreakMinutes.toString(),
@@ -387,10 +502,10 @@ class FocusViewModel(
                         }
 
                         InlineEditScope.SAVE_TO_DEFAULT -> {
-                            repository.setCustomCountdownMinutes(validation.config.customCountdownMinutes)
-                            if (current.activePresetId != null) {
-                                repository.selectPreset(null)
-                            }
+                            repository.updateBaseConfig(
+                                current.baseConfig.copy(customCountdownMinutes = validation.config.customCountdownMinutes)
+                            )
+                            repository.selectPreset(null)
                         }
 
                         InlineEditScope.UPDATE_ACTIVE_PRESET -> {

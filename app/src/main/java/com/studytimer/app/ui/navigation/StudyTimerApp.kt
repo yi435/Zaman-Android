@@ -38,6 +38,7 @@ import com.studytimer.app.ui.history.HistoryViewModel
 import com.studytimer.app.ui.history.SessionHistoryScreen
 import com.studytimer.app.ui.history.StatsOverviewScreen
 import com.studytimer.app.ui.history.SubjectsScreen
+import com.studytimer.app.ui.settings.DataPrivacyScreen
 import com.studytimer.app.ui.settings.SettingsScreen
 import com.studytimer.app.ui.settings.SettingsViewModel
 import com.studytimer.app.ui.theme.StudyColors
@@ -45,6 +46,7 @@ import com.studytimer.app.ui.theme.StudyColors
 private const val ROUTE_HISTORY = "statistics/history"
 private const val ROUTE_SUBJECTS = "statistics/subjects"
 private const val ROUTE_COMPANION = "statistics/companion"
+private const val ROUTE_DATA_PRIVACY = "settings/data_privacy"
 
 /**
  * Centered 3-tab navigation: Stats · Focus · Settings.
@@ -134,7 +136,8 @@ fun StudyTimerApp(
                 ) {
                     AppDestination.entries.forEach { destination ->
                         val selected = currentRoute == destination.route ||
-                            (destination == AppDestination.STATISTICS && currentRoute.startsWith("statistics/"))
+                            (destination == AppDestination.STATISTICS && currentRoute.startsWith("statistics/")) ||
+                            (destination == AppDestination.SETTINGS && currentRoute.startsWith("settings/"))
                         NavigationBarItem(
                             selected = selected,
                             onClick = { navigateToTopDestination(destination) },
@@ -185,6 +188,10 @@ fun StudyTimerApp(
                     onClearOneSessionOverride = focusViewModel::onClearOneSessionOverride,
                     onSaveInlinePomodoro = focusViewModel::onSaveInlinePomodoro,
                     onSaveInlineCountdown = focusViewModel::onSaveInlineCountdown,
+                    onCreatePreset = focusViewModel::onCreatePreset,
+                    onUpdatePreset = focusViewModel::onUpdatePreset,
+                    onDeletePreset = focusViewModel::onDeletePreset,
+                    onResetBaseToClassic = focusViewModel::onResetBaseToClassic,
                     onDismissRecoveryNotice = focusViewModel::onDismissRecoveryNotice,
                     onDismissExactAlarmBanner = focusViewModel::onDismissExactAlarmBanner,
                     onSaveDraft = focusViewModel::onSaveDraft,
@@ -244,22 +251,26 @@ fun StudyTimerApp(
                 SettingsScreen(
                     uiState = settingsUiState,
                     onRefreshExactAlarm = settingsViewModel::refreshExactAlarmStatus,
+                    onUpdateGlobalAutoTransitions = settingsViewModel::updateGlobalAutoTransitions,
                     onSetThemeMode = settingsViewModel::setThemeMode,
                     onSetAccentPalette = settingsViewModel::setAccentPalette,
-                    onSetKeepScreenOn = settingsViewModel::setKeepScreenOnWhileRunning,
                     onSetCompletionSound = settingsViewModel::setCompletionSound,
                     onSetCompletionVibration = settingsViewModel::setCompletionVibration,
+                    onImportCustomSound = settingsViewModel::importCustomSound,
+                    onRemoveCustomSound = settingsViewModel::removeCustomSound,
+                    onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
+                    onOpenDataPrivacy = { navController.navigate(ROUTE_DATA_PRIVACY) },
+                )
+            }
+
+            composable(ROUTE_DATA_PRIVACY) {
+                DataPrivacyScreen(
+                    uiState = settingsUiState,
+                    onBack = { navController.popBackStack() },
                     onSuggestedExportFileName = settingsViewModel::suggestedExportFileName,
                     onExportToUri = settingsViewModel::exportStudyDataToUri,
                     onExportCancelled = settingsViewModel::onExportCancelled,
                     onEraseAllStudyData = settingsViewModel::eraseAllStudyData,
-                    onSaveBaseConfig = settingsViewModel::saveBaseConfig,
-                    onUpdateBaseAutoTransitions = settingsViewModel::updateBaseAutoTransitions,
-                    onResetBaseToClassic = settingsViewModel::resetBaseToClassic,
-                    onSelectPreset = settingsViewModel::selectPreset,
-                    onCreatePreset = settingsViewModel::createPreset,
-                    onUpdatePreset = settingsViewModel::updatePreset,
-                    onDeletePreset = settingsViewModel::deletePreset,
                 )
             }
         }

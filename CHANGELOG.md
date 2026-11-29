@@ -2,6 +2,17 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Trimmed Settings, Global Transitions & Custom Alert Controls
+- Moved all named preset create/select/edit/delete and Base Default edit/reset (`25/5/15 · 30m`) controls into Focus mode's Pomodoro and Countdown duration sheets, removing the redundant timer preset and base duration cards from Settings.
+- Reorganized Settings with global `Auto-start breaks` / `Auto-start next focus` switches (upgrade-safe nullable overrides applying across all presets once toggled) and Notification / Exact Alarm controls near the top, direct `Subjects` shortcut, and a quiet `Data & privacy` drill-in hosting Export JSON and Erase Study Data.
+- Extended `TimerEngine` natural transitions: open-ended Focus timed breaks auto-resume the same count-up when enabled within live grace, and natural Countdown completion can auto-start the configured short break and transfer to count-up Focus after the break when auto-next is on — while keeping explicit Finish terminal, active anchors untouched on settings edits, and zero fabricated catch-up sessions.
+- Added audible previews (`AlertSoundPreviewPlayer`) for built-in and custom alert tones, plus local audio import via SAF `OpenDocument` (`CustomSoundStorage`, non-exported `FileProvider` `${applicationId}.soundprovider`, revisioned custom notification channels `timer_completions_custom_v{rev}_[vib|novib]`, and safe fallback to default sound so visual notifications never break).
+
+## Simplified Stats, Seven-Day Subject Goals, Full-Screen Clock & Opt-In Drafts
+- Renamed displayed app label to **Zaman** (preserving `com.studytimer.app` & `study_timer.db`), added opt-in session saving with labeled **Drafts** inbox, explicit `Finish` vs `Finish & Save`, and inline `+ New subject` creation.
+- Added Full-Screen Clock font styles (4 bundled SIL OFL 1.1 fonts), 5 contrast-verified backgrounds, atomic local photo import (`filesDir/clock_background.jpg`), and Keep-Screen-On control inside Full Screen.
+- Simplified **Stats** to plain Total / Sessions / Average, removed the duplicate Session History card, renamed manual entry to **Log a session**, and added offline 7-day subject study goals (`subject_goals_v1`) with forward-looking creation cutoff, post-expiry replacement without deleting old results, and automatic cleanup on subject delete / bulk erase.
+
 ## Timer-First Reading Room Revision
 - Re-centered first launch on a quiet open-ended **Focus** count-up (`TimerMode.STOPWATCH`), centered 3-tab navigation (`Stats · Focus · Settings`) with Study Planner accessible from `Stats`, Reading Room warm palette + bundled SIL OFL 1.1 STIX Two Text tabular numerals, immersive full-screen clock with tap-to-reveal controls and Back exit, and open-ended Focus manual timed breaks (`TimerCommand.StartOpenBreak`).
 - Added inline Pomodoro and Countdown editors on Focus with explicit **This session only** vs. **Save as Default / Preset** choices.

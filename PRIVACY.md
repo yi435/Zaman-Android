@@ -10,7 +10,7 @@ Zaman (`com.studytimer.app`) is a **100% offline, local-only** Android applicati
   - `android.permission.SCHEDULE_EXACT_ALARM` — optional special access on Android 12+ for exact background timer completion alarms (falls back cleanly to inexact alarms if denied).
   - `android.permission.RECEIVE_BOOT_COMPLETED` — reconciles and reschedules an active timer after device reboot.
   - `android.permission.POST_NOTIFICATIONS` — optional runtime permission on Android 13+ for completion alerts, requested only from Settings.
-  - No external storage permissions (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`) are declared; JSON export uses SAF `CreateDocument` and optional clock background photo import uses SAF `OpenDocument`.
+  - No external storage permissions (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_AUDIO`) are declared; JSON export uses SAF `CreateDocument`, and optional clock background photo and custom alert sound imports use SAF `OpenDocument`.
 
 ## 2. Automatic Backup & Device Transfer Exclusion
 
@@ -36,25 +36,27 @@ All app data stays inside Android's private app sandbox (`/data/data/com.studyti
    - Seven-day subject study goals (`subject_goals_v1`: `id`, `subjectId`, `targetDurationMinutes`, `startDateIso`, `createdAtWallMs`), automatically cleaned up when their subject is deleted or on bulk study-data erase.
    - Convenience selection (`last_selected_subject_id`).
    - Appearance, clock style & screen settings (`theme_mode`, `accent_palette`, `keep_screen_on_while_running`, `clock_font_style`, `clock_background_style`, `has_custom_clock_background`, `clock_background_revision`).
-   - Completion alert settings (`completion_sound`, `completion_vibration_enabled`).
-3. **App-private imported clock background (`files/clock_background.jpg`, optional)**:
+   - Global transition switches (`global_auto_start_break`, `global_auto_start_next_focus`) and completion alert settings (`completion_sound`, `completion_vibration_enabled`, `custom_sound_file_name`, `custom_sound_display_name`, `custom_sound_revision`).
+3. **App-private imported local media (`files/clock_background.jpg` & `files/custom_sounds/`, optional)**:
+   - Custom alert sound clips are created only if you explicitly pick an audio file via **Settings > Alert Sound & Vibration > Import Local Sound** (`OpenDocument`, capped at 10 MB, verified decodable before atomic commit). Only `files/custom_sounds/` is exposed via a non-exported `FileProvider` (`${applicationId}.soundprovider`, `grantUriPermissions="true"`) with read grants strictly to Android's SystemUI/framework notification player, and deleted when replaced or removed.
+4. **App-private imported clock background (`files/clock_background.jpg`, optional)**:
    - Created only if you explicitly pick a photo via Full Screen > Background > **Import Photo** (`OpenDocument`). Stored as a downscaled JPEG (`<= 1920px` longest edge) in private app storage, atomically replaced on re-import, and deleted when you tap **Remove Photo**.
-4. **Ephemeral UI state (not persisted to disk)**:
+5. **Ephemeral UI state (not persisted to disk)**:
    - One-off Study Block Planner results live in `CompanionViewModel` memory only and are discarded on process death or when cleared.
 
 ## 4. User-Directed Export Scope & Destination
 
-- **Settings > Data & Privacy > Export JSON** opens Android's Storage Access Framework (`ActivityResultContracts.CreateDocument`, MIME type `application/json`, default filename `studytimer-export-YYYY-MM-DD.json`).
+- **Settings > Data & privacy > Export JSON** opens Android's Storage Access Framework (`ActivityResultContracts.CreateDocument`, MIME type `application/json`, default filename `studytimer-export-YYYY-MM-DD.json`).
 - **Destination control**: Writes UTF-8 JSON strictly to the document URI you choose. Zero hidden temporary files or background copies are created.
 - **Included in export (`schemaVersion = 1`)**: Export metadata (`schemaVersion`, `appPackage`, `appVersionName`, `exportedAtWallMs`, `exportedAtIsoUtc`, `subjectCount`, `sessionCount`), `subjects`, and saved `sessions` read inside a single consistent Room transaction.
-- **Not included in export**: Unsaved completion drafts, 7-day subject study goals (`subject_goals_v1`), app preferences/presets, imported clock photo (`clock_background.jpg`), and ephemeral planner state.
+- **Not included in export**: Unsaved completion drafts, 7-day subject study goals (`subject_goals_v1`), app preferences/presets, imported clock photo (`clock_background.jpg`), imported custom alert sounds (`files/custom_sounds/`), and ephemeral planner state.
 - **Import limitation**: Export is a readable, versioned archive for backup and inspection; **in-app JSON import is not included in this prototype**.
 - Once exported outside the app sandbox, the exported file is governed by the destination storage provider you selected.
 
 ## 5. Deletion Semantics (Individual & Bulk)
 
 - **Individual deletion**: Sessions can be deleted from History; drafts can be discarded individually from the Drafts inbox; 7-day study goals can be deleted from Stats; subjects can be deleted from Subjects (retaining linked sessions with `subjectId = NULL` and removing any 7-day goals for that deleted subject); imported clock photos can be deleted via **Remove Photo** inside Full Screen > Background.
-- **Bulk erase (`Settings > Data & Privacy > Erase Study Data`)**:
+- **Bulk erase (`Settings > Data & privacy > Erase Study Data`)**:
   - Requires explicit confirmation and runs inside a serialized Room transaction coordinated with `TimerRepository`.
   - **Deletes**: All rows in `study_sessions`, `subjects`, and `completion_drafts`; all 7-day study goals (`subject_goals_v1`); `last_selected_subject_id`; any active `one_session_override_v1`; and resets `active_timer_state` to `IDLE` with incremented `generation` and cancelled `AlarmManager` alarms so queued broadcasts cannot resurrect data.
   - **Preserves**: Theme, accent, clock font/background/photo, keep-screen-on, alert sound/vibration preferences, base timer settings, and saved timer presets.

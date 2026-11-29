@@ -75,6 +75,8 @@ class UserPreferencesRepository(
             presets = presets,
             activePresetId = resolvedActiveId,
             oneSessionOverride = oneSessionOverride,
+            globalAutoStartBreak = prefs[KEY_GLOBAL_AUTO_START_BREAK],
+            globalAutoStartNextFocus = prefs[KEY_GLOBAL_AUTO_START_NEXT_FOCUS],
         )
     }
 
@@ -104,6 +106,9 @@ class UserPreferencesRepository(
         AlertSettings(
             completionSound = CompletionSound.fromStored(prefs[KEY_COMPLETION_SOUND]),
             vibrationEnabled = prefs[KEY_COMPLETION_VIBRATION] ?: true,
+            customSoundFileName = prefs[KEY_CUSTOM_SOUND_FILE_NAME]?.takeIf { it.isNotBlank() },
+            customSoundDisplayName = prefs[KEY_CUSTOM_SOUND_DISPLAY_NAME]?.takeIf { it.isNotBlank() },
+            customSoundRevision = prefs[KEY_CUSTOM_SOUND_REVISION] ?: 0L,
         )
     }
 
@@ -150,18 +155,34 @@ class UserPreferencesRepository(
         }
     }
 
-    suspend fun updateBaseAutoTransitions(
+    suspend fun updateGlobalAutoTransitions(
         autoStartBreak: Boolean,
         autoStartNextFocus: Boolean,
     ) {
         dataStore.edit { prefs ->
+            prefs[KEY_GLOBAL_AUTO_START_BREAK] = autoStartBreak
+            prefs[KEY_GLOBAL_AUTO_START_NEXT_FOCUS] = autoStartNextFocus
             prefs[KEY_AUTO_START_BREAK] = autoStartBreak
             prefs[KEY_AUTO_START_NEXT_FOCUS] = autoStartNextFocus
         }
     }
 
+    suspend fun updateBaseAutoTransitions(
+        autoStartBreak: Boolean,
+        autoStartNextFocus: Boolean,
+    ) = updateGlobalAutoTransitions(
+        autoStartBreak = autoStartBreak,
+        autoStartNextFocus = autoStartNextFocus,
+    )
+
     suspend fun resetBaseConfigToClassic() {
-        updateBaseConfig(TimerConfig.CLASSIC_DEFAULT)
+        dataStore.edit { prefs ->
+            prefs[KEY_FOCUS_MINUTES] = TimerConfig.CLASSIC_DEFAULT.focusMinutes
+            prefs[KEY_SHORT_BREAK_MINUTES] = TimerConfig.CLASSIC_DEFAULT.shortBreakMinutes
+            prefs[KEY_LONG_BREAK_MINUTES] = TimerConfig.CLASSIC_DEFAULT.longBreakMinutes
+            prefs[KEY_LONG_BREAK_INTERVAL] = TimerConfig.CLASSIC_DEFAULT.longBreakInterval
+            prefs[KEY_CUSTOM_COUNTDOWN_MINUTES] = TimerConfig.CLASSIC_DEFAULT.customCountdownMinutes
+        }
     }
 
     suspend fun selectPreset(presetId: String?) {
@@ -321,6 +342,32 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun setCustomCompletionSound(
+        fileName: String,
+        displayName: String,
+        revision: Long,
+        selectImmediately: Boolean = true,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_SOUND_FILE_NAME] = fileName
+            prefs[KEY_CUSTOM_SOUND_DISPLAY_NAME] = displayName
+            prefs[KEY_CUSTOM_SOUND_REVISION] = revision
+            if (selectImmediately) {
+                prefs[KEY_COMPLETION_SOUND] = CompletionSound.CUSTOM.name
+            }
+        }
+    }
+
+    suspend fun clearCustomCompletionSound() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_CUSTOM_SOUND_FILE_NAME)
+            prefs.remove(KEY_CUSTOM_SOUND_DISPLAY_NAME)
+            if (CompletionSound.fromStored(prefs[KEY_COMPLETION_SOUND]) == CompletionSound.CUSTOM) {
+                prefs[KEY_COMPLETION_SOUND] = CompletionSound.SYSTEM_DEFAULT.name
+            }
+        }
+    }
+
     suspend fun currentSubjectGoals(): List<SubjectStudyGoal> =
         subjectGoalsFlow.first()
 
@@ -428,8 +475,13 @@ class UserPreferencesRepository(
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_while_running")
 
         // Additive Slice 3C completion alert keys
+        private val KEY_GLOBAL_AUTO_START_BREAK = booleanPreferencesKey("global_auto_start_break")
+        private val KEY_GLOBAL_AUTO_START_NEXT_FOCUS = booleanPreferencesKey("global_auto_start_next_focus")
         private val KEY_COMPLETION_SOUND = stringPreferencesKey("completion_sound")
         private val KEY_COMPLETION_VIBRATION = booleanPreferencesKey("completion_vibration_enabled")
+        private val KEY_CUSTOM_SOUND_FILE_NAME = stringPreferencesKey("custom_sound_file_name")
+        private val KEY_CUSTOM_SOUND_DISPLAY_NAME = stringPreferencesKey("custom_sound_display_name")
+        private val KEY_CUSTOM_SOUND_REVISION = longPreferencesKey("custom_sound_revision")
 
         // Additive Reading Room bounded one-session override key
         private val KEY_ONE_SESSION_OVERRIDE = stringPreferencesKey("one_session_override_v1")

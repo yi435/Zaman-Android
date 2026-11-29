@@ -1,5 +1,8 @@
 package com.studytimer.app.data.repository
 
+import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.CompletionSound
+
 import androidx.room.withTransaction
 import com.studytimer.app.data.db.ActiveTimerStateEntity
 import com.studytimer.app.data.db.CompletionDraftEntity
@@ -223,6 +226,61 @@ class TimerRepository(
     suspend fun setCompletionVibration(enabled: Boolean) {
         preferences.setCompletionVibration(enabled)
         notifier.ensureChannels(preferences.currentAlertSettings())
+    }
+
+    suspend fun currentAlertSettings(): AlertSettings = preferences.currentAlertSettings()
+
+    /**
+     * Pre-creates/verifies the new custom NotificationChannel from proposed settings BEFORE writing
+     * DataStore, then commits DataStore (rolling back only the newly created channel if DataStore
+     * throws), and deletes the previous obsolete custom channel ONLY after both succeed.
+     */
+    suspend fun commitCustomCompletionSound(
+        fileName: String,
+        displayName: String,
+        revision: Long,
+        previousRevision: Long,
+    ) {
+        val current = preferences.currentAlertSettings()
+        val proposed = current.copy(
+            completionSound = CompletionSound.CUSTOM,
+            customSoundFileName = fileName,
+            customSoundDisplayName = displayName,
+            customSoundRevision = revision,
+        )
+        notifier.ensureChannels(proposed)
+        try {
+            preferences.setCustomCompletionSound(
+                fileName = fileName,
+                displayName = displayName,
+                revision = revision,
+                selectImmediately = true,
+            )
+        } catch (t: Throwable) {
+            notifier.deleteObsoleteCustomChannels(revision)
+            throw t
+        }
+        if (previousRevision > 0L && previousRevision != revision) {
+            notifier.deleteObsoleteCustomChannels(previousRevision)
+        }
+    }
+
+    suspend fun clearCustomCompletionSound(previousRevision: Long) {
+        val current = preferences.currentAlertSettings()
+        val fallback = current.copy(
+            completionSound = if (current.completionSound == CompletionSound.CUSTOM) {
+                CompletionSound.SYSTEM_DEFAULT
+            } else {
+                current.completionSound
+            },
+            customSoundFileName = null,
+            customSoundDisplayName = null,
+        )
+        notifier.ensureChannels(fallback)
+        preferences.clearCustomCompletionSound()
+        if (previousRevision > 0L) {
+            notifier.deleteObsoleteCustomChannels(previousRevision)
+        }
     }
 
     /**

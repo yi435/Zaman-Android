@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,8 +119,10 @@ import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.Subject
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
+import com.studytimer.app.domain.model.TimerPreset
 import com.studytimer.app.domain.model.TimerStatus
 import com.studytimer.app.domain.timer.TimerActionTarget
+import com.studytimer.app.domain.validation.TimerPresetValidationResult
 import com.studytimer.app.ui.theme.StudyColors
 import com.studytimer.app.ui.theme.clockFontFamilyFor
 import com.studytimer.app.ui.theme.clockSurfaceSpecFor
@@ -167,9 +170,31 @@ fun FocusScreen(
     ) -> Unit,
     onSaveInlineCountdown: (
         scope: InlineEditScope,
+        presetNameText: String,
         countdownMinutesText: String,
         onResult: (errorSummary: String?) -> Unit,
     ) -> Unit,
+    onCreatePreset: (
+        rawName: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        countdownText: String,
+        onResult: (TimerPresetValidationResult) -> Unit,
+    ) -> Unit,
+    onUpdatePreset: (
+        presetId: String,
+        rawName: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        countdownText: String,
+        onResult: (TimerPresetValidationResult) -> Unit,
+    ) -> Unit,
+    onDeletePreset: (String) -> Unit,
+    onResetBaseToClassic: () -> Unit,
     onDismissRecoveryNotice: () -> Unit,
     onDismissExactAlarmBanner: () -> Unit,
     onSaveDraft: (completionId: String, subjectId: String?, topic: String, notes: String) -> Unit,
@@ -199,6 +224,9 @@ fun FocusScreen(
     var showInlinePomodoroSheet by remember { mutableStateOf(false) }
     var showInlineCountdownSheet by remember { mutableStateOf(false) }
     var showOpenBreakPicker by remember { mutableStateOf(false) }
+    var showCreatePresetDialog by remember { mutableStateOf(false) }
+    var editingPreset by remember { mutableStateOf<TimerPreset?>(null) }
+    var deletingPreset by remember { mutableStateOf<TimerPreset?>(null) }
 
     val isCompactWidth = LocalConfiguration.current.screenWidthDp < 360
     val appearance = uiState.appearance
@@ -460,6 +488,13 @@ fun FocusScreen(
                     onSelectPreset(id)
                     showInlinePomodoroSheet = false
                 },
+                onCreateNewPreset = { showCreatePresetDialog = true },
+                onEditPreset = { preset -> editingPreset = preset },
+                onDeletePreset = { preset -> deletingPreset = preset },
+                onResetBaseToClassic = {
+                    onResetBaseToClassic()
+                    showInlinePomodoroSheet = false
+                },
                 onSave = { scope, presetName, focusTxt, shortTxt, longTxt, intervalTxt, onErr ->
                     onSaveInlinePomodoro(scope, presetName, focusTxt, shortTxt, longTxt, intervalTxt) { err ->
                         if (err == null) {
@@ -474,7 +509,7 @@ fun FocusScreen(
         }
     }
 
-    // Inline Countdown editor sheet (one-session vs saved default/preset choice)
+    // Inline Countdown editor sheet (one-session vs saved default/preset choice + preset management)
     if (showInlineCountdownSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -485,8 +520,19 @@ fun FocusScreen(
         ) {
             InlineCountdownEditorSheet(
                 uiState = uiState,
-                onSave = { scope, minutesText, onErr ->
-                    onSaveInlineCountdown(scope, minutesText) { err ->
+                onSelectPreset = { id ->
+                    onSelectPreset(id)
+                    showInlineCountdownSheet = false
+                },
+                onCreateNewPreset = { showCreatePresetDialog = true },
+                onEditPreset = { preset -> editingPreset = preset },
+                onDeletePreset = { preset -> deletingPreset = preset },
+                onResetBaseToClassic = {
+                    onResetBaseToClassic()
+                    showInlineCountdownSheet = false
+                },
+                onSave = { scope, presetName, minutesText, onErr ->
+                    onSaveInlineCountdown(scope, presetName, minutesText) { err ->
                         if (err == null) {
                             showInlineCountdownSheet = false
                         } else {
@@ -497,6 +543,72 @@ fun FocusScreen(
                 onDismiss = { showInlineCountdownSheet = false },
             )
         }
+    }
+
+    if (showCreatePresetDialog) {
+        FocusPresetEditorDialog(
+            title = "New Preset",
+            initialName = "",
+            initialConfig = uiState.effectiveConfig,
+            onDismiss = { showCreatePresetDialog = false },
+            onSubmit = { name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt, onRes ->
+                onCreatePreset(name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt) { res ->
+                    onRes(res)
+                    if (res is TimerPresetValidationResult.Valid) {
+                        showCreatePresetDialog = false
+                    }
+                }
+            },
+        )
+    }
+
+    editingPreset?.let { preset ->
+        FocusPresetEditorDialog(
+            title = "Edit Preset",
+            initialName = preset.name,
+            initialConfig = preset.config,
+            onDismiss = { editingPreset = null },
+            onSubmit = { name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt, onRes ->
+                onUpdatePreset(preset.id, name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt) { res ->
+                    onRes(res)
+                    if (res is TimerPresetValidationResult.Valid) {
+                        editingPreset = null
+                    }
+                }
+            },
+        )
+    }
+
+    deletingPreset?.let { preset ->
+        AlertDialog(
+            onDismissRequest = { deletingPreset = null },
+            containerColor = StudyColors.Surface,
+            titleContentColor = StudyColors.TextPrimary,
+            textContentColor = StudyColors.TextSecondary,
+            title = { Text("Delete preset?") },
+            text = {
+                Text("Delete \"${preset.name}\"? Your Default (Base) timing remains intact.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePreset(preset.id)
+                        deletingPreset = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.DangerAccent,
+                        contentColor = StudyColors.OnDangerAccent,
+                    ),
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingPreset = null }) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
+            },
+        )
     }
 
     // Open-ended Focus manual timed break picker sheet
@@ -1827,6 +1939,10 @@ private fun FocusActionControls(
 private fun InlinePomodoroEditorSheet(
     uiState: FocusUiState,
     onSelectPreset: (String?) -> Unit,
+    onCreateNewPreset: () -> Unit,
+    onEditPreset: (TimerPreset) -> Unit,
+    onDeletePreset: (TimerPreset) -> Unit,
+    onResetBaseToClassic: () -> Unit,
     onSave: (
         scope: InlineEditScope,
         presetNameText: String,
@@ -1852,7 +1968,7 @@ private fun InlinePomodoroEditorSheet(
             Triple("25 / 5", 25, 5) to 15,
             Triple("50 / 5", 50, 5) to 15,
             Triple("50 / 10", 50, 10) to 20,
-            Triple("1 / 1 (QA)", 1, 1) to 3,
+            Triple("1 / 1", 1, 1) to 3,
         )
     }
 
@@ -1879,47 +1995,14 @@ private fun InlinePomodoroEditorSheet(
             )
         }
 
-        // Quick saved preset switcher when presets exist
-        if (uiState.presets.isNotEmpty()) {
-            Text("Saved presets", style = MaterialTheme.typography.labelLarge, color = StudyColors.TextSecondary)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "inline_preset_default") {
-                    FilterChip(
-                        selected = uiState.activePresetId == null && !uiState.hasOneSessionOverride,
-                        onClick = { onSelectPreset(null) },
-                        label = {
-                            Text("Default (${uiState.baseConfig.focusMinutes}/${uiState.baseConfig.shortBreakMinutes})")
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyColors.FocusAccentDim,
-                            selectedLabelColor = StudyColors.TextPrimary,
-                            containerColor = StudyColors.SurfaceElevated,
-                            labelColor = StudyColors.TextSecondary,
-                        ),
-                    )
-                }
-                items(uiState.presets, key = { it.id }) { preset ->
-                    FilterChip(
-                        selected = uiState.activePresetId == preset.id && !uiState.hasOneSessionOverride,
-                        onClick = { onSelectPreset(preset.id) },
-                        label = {
-                            Text(
-                                text = "${preset.name} (${preset.config.focusMinutes}/${preset.config.shortBreakMinutes})",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 180.dp),
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudyColors.FocusAccentDim,
-                            selectedLabelColor = StudyColors.TextPrimary,
-                            containerColor = StudyColors.SurfaceElevated,
-                            labelColor = StudyColors.TextSecondary,
-                        ),
-                    )
-                }
-            }
-        }
+        FocusPresetSelectorSection(
+            uiState = uiState,
+            onSelectPreset = onSelectPreset,
+            onCreateNewPreset = onCreateNewPreset,
+            onEditPreset = onEditPreset,
+            onDeletePreset = onDeletePreset,
+            onResetBaseToClassic = onResetBaseToClassic,
+        )
 
         // Quick rhythm chips
         Text("Quick rhythm", style = MaterialTheme.typography.labelLarge, color = StudyColors.TextSecondary)
@@ -2115,8 +2198,14 @@ private fun InlinePomodoroEditorSheet(
 @Composable
 private fun InlineCountdownEditorSheet(
     uiState: FocusUiState,
+    onSelectPreset: (String?) -> Unit,
+    onCreateNewPreset: () -> Unit,
+    onEditPreset: (TimerPreset) -> Unit,
+    onDeletePreset: (TimerPreset) -> Unit,
+    onResetBaseToClassic: () -> Unit,
     onSave: (
         scope: InlineEditScope,
+        presetNameText: String,
         minutesText: String,
         onError: (String) -> Unit,
     ) -> Unit,
@@ -2124,6 +2213,7 @@ private fun InlineCountdownEditorSheet(
 ) {
     var minutesText by rememberSaveable { mutableStateOf(uiState.customCountdownMinutes.toString()) }
     var scope by rememberSaveable { mutableStateOf(InlineEditScope.ONE_SESSION_ONLY) }
+    var newPresetName by rememberSaveable { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val quickMinutes = remember { listOf(1, 15, 25, 30, 45, 60, 90) }
 
@@ -2149,6 +2239,15 @@ private fun InlineCountdownEditorSheet(
                 color = StudyColors.TextMuted,
             )
         }
+
+        FocusPresetSelectorSection(
+            uiState = uiState,
+            onSelectPreset = onSelectPreset,
+            onCreateNewPreset = onCreateNewPreset,
+            onEditPreset = onEditPreset,
+            onDeletePreset = onDeletePreset,
+            onResetBaseToClassic = onResetBaseToClassic,
+        )
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(quickMinutes, key = { it }) { mins ->
@@ -2180,40 +2279,90 @@ private fun InlineCountdownEditorSheet(
             style = MaterialTheme.typography.labelLarge,
             color = StudyColors.TextSecondary,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = scope == InlineEditScope.ONE_SESSION_ONLY,
-                onClick = { scope = InlineEditScope.ONE_SESSION_ONLY },
-                label = { Text("This session only") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = StudyColors.FocusAccentDim,
-                    selectedLabelColor = StudyColors.TextPrimary,
-                    containerColor = StudyColors.SurfaceElevated,
-                    labelColor = StudyColors.TextSecondary,
-                ),
-            )
-            FilterChip(
-                selected = scope == InlineEditScope.SAVE_TO_DEFAULT,
-                onClick = { scope = InlineEditScope.SAVE_TO_DEFAULT },
-                label = { Text("Save as Default") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = StudyColors.FocusAccentDim,
-                    selectedLabelColor = StudyColors.TextPrimary,
-                    containerColor = StudyColors.SurfaceElevated,
-                    labelColor = StudyColors.TextSecondary,
-                ),
-            )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "cd_one") {
+                FilterChip(
+                    selected = scope == InlineEditScope.ONE_SESSION_ONLY,
+                    onClick = { scope = InlineEditScope.ONE_SESSION_ONLY; errorMessage = null },
+                    label = { Text("This session only") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+            item(key = "cd_def") {
+                FilterChip(
+                    selected = scope == InlineEditScope.SAVE_TO_DEFAULT,
+                    onClick = { scope = InlineEditScope.SAVE_TO_DEFAULT; errorMessage = null },
+                    label = { Text("Save as Default") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+            if (uiState.activePresetId != null && uiState.activePresetName != null) {
+                item(key = "cd_upd") {
+                    FilterChip(
+                        selected = scope == InlineEditScope.UPDATE_ACTIVE_PRESET,
+                        onClick = { scope = InlineEditScope.UPDATE_ACTIVE_PRESET; errorMessage = null },
+                        label = {
+                            Text(
+                                text = "Update ${uiState.activePresetName}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 160.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+            item(key = "cd_new") {
+                FilterChip(
+                    selected = scope == InlineEditScope.SAVE_AS_NEW_PRESET,
+                    onClick = { scope = InlineEditScope.SAVE_AS_NEW_PRESET; errorMessage = null },
+                    label = { Text("New Preset") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
         }
 
         Text(
-            text = if (scope == InlineEditScope.ONE_SESSION_ONLY) {
-                "Applies to this countdown only, then reverts to your saved default."
-            } else {
-                "Updates your app-wide default countdown duration."
+            text = when (scope) {
+                InlineEditScope.ONE_SESSION_ONLY -> "Applies to this countdown only, then reverts to your saved default."
+                InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default countdown duration."
+                InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites saved preset \"${uiState.activePresetName ?: ""}\"."
+                InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = StudyColors.TextMuted,
         )
+
+        if (scope == InlineEditScope.SAVE_AS_NEW_PRESET) {
+            OutlinedTextField(
+                value = newPresetName,
+                onValueChange = { newPresetName = it; errorMessage = null },
+                label = { Text("Preset name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         errorMessage?.let { err ->
             Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
@@ -2232,7 +2381,7 @@ private fun InlineCountdownEditorSheet(
             }
             Button(
                 onClick = {
-                    onSave(scope, minutesText) { err -> errorMessage = err }
+                    onSave(scope, newPresetName, minutesText) { err -> errorMessage = err }
                 },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(14.dp),
@@ -2829,4 +2978,260 @@ private fun formatDuration(durationMs: Long, countUp: Boolean): String {
     } else {
         String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
+}
+
+@Composable
+private fun FocusPresetSelectorSection(
+    uiState: FocusUiState,
+    onSelectPreset: (String?) -> Unit,
+    onCreateNewPreset: () -> Unit,
+    onEditPreset: (TimerPreset) -> Unit,
+    onDeletePreset: (TimerPreset) -> Unit,
+    onResetBaseToClassic: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Defaults & Presets",
+                style = MaterialTheme.typography.labelLarge,
+                color = StudyColors.TextSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onResetBaseToClassic,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Reset 25/5/15", color = StudyColors.TextSecondary)
+                }
+                TextButton(
+                    onClick = onCreateNewPreset,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("+ New Preset", color = StudyColors.FocusAccent)
+                }
+            }
+        }
+
+        val isBaseActive = uiState.activePresetId == null && !uiState.hasOneSessionOverride
+        Surface(
+            onClick = { onSelectPreset(null) },
+            shape = RoundedCornerShape(12.dp),
+            color = if (isBaseActive) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+            border = BorderStroke(
+                width = if (isBaseActive) 1.5.dp else 1.dp,
+                color = if (isBaseActive) StudyColors.FocusAccent else StudyColors.BorderSubtle,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    text = if (isBaseActive) "Default (Base) · Active" else "Default (Base)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudyColors.TextPrimary,
+                )
+                Text(
+                    text = uiState.baseConfig.summaryText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                )
+            }
+        }
+
+        uiState.presets.forEach { preset ->
+            val selected = uiState.activePresetId == preset.id && !uiState.hasOneSessionOverride
+            Surface(
+                onClick = { onSelectPreset(preset.id) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) StudyColors.FocusAccent else StudyColors.BorderSubtle,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (selected) "${preset.name} · Active" else preset.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StudyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = preset.config.summaryText(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StudyColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row {
+                        IconButton(
+                            onClick = { onEditPreset(preset) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit preset ${preset.name}",
+                                tint = StudyColors.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDeletePreset(preset) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete preset ${preset.name}",
+                                tint = StudyColors.DangerAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusPresetEditorDialog(
+    title: String,
+    initialName: String,
+    initialConfig: com.studytimer.app.domain.model.TimerConfig,
+    onDismiss: () -> Unit,
+    onSubmit: (
+        name: String,
+        focusText: String,
+        shortBreakText: String,
+        longBreakText: String,
+        intervalText: String,
+        countdownText: String,
+        onResult: (TimerPresetValidationResult) -> Unit,
+    ) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var focusText by rememberSaveable { mutableStateOf(initialConfig.focusMinutes.toString()) }
+    var shortText by rememberSaveable { mutableStateOf(initialConfig.shortBreakMinutes.toString()) }
+    var longText by rememberSaveable { mutableStateOf(initialConfig.longBreakMinutes.toString()) }
+    var intervalText by rememberSaveable { mutableStateOf(initialConfig.longBreakInterval.toString()) }
+    var countdownText by rememberSaveable { mutableStateOf(initialConfig.customCountdownMinutes.toString()) }
+    var errors by remember { mutableStateOf<TimerPresetValidationResult.Invalid?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudyColors.Surface,
+        titleContentColor = StudyColors.TextPrimary,
+        textContentColor = StudyColors.TextPrimary,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errors = errors?.copy(nameError = null) },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    isError = errors?.nameError != null,
+                    supportingText = errors?.nameError?.let { msg -> { Text(msg, color = StudyColors.DangerAccent) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = focusText,
+                        onValueChange = { focusText = it.filter(Char::isDigit); errors = errors?.copy(focusError = null) },
+                        label = { Text("Focus (m)") },
+                        singleLine = true,
+                        isError = errors?.focusError != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = shortText,
+                        onValueChange = { shortText = it.filter(Char::isDigit); errors = errors?.copy(shortBreakError = null) },
+                        label = { Text("Short (m)") },
+                        singleLine = true,
+                        isError = errors?.shortBreakError != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = longText,
+                        onValueChange = { longText = it.filter(Char::isDigit); errors = errors?.copy(longBreakError = null) },
+                        label = { Text("Long (m)") },
+                        singleLine = true,
+                        isError = errors?.longBreakError != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = intervalText,
+                        onValueChange = { intervalText = it.filter(Char::isDigit); errors = errors?.copy(intervalError = null) },
+                        label = { Text("Every N") },
+                        singleLine = true,
+                        isError = errors?.intervalError != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = countdownText,
+                    onValueChange = { countdownText = it.filter(Char::isDigit); errors = errors?.copy(countdownError = null) },
+                    label = { Text("Countdown (m)") },
+                    singleLine = true,
+                    isError = errors?.countdownError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val firstNumericErr = listOfNotNull(
+                    errors?.focusError,
+                    errors?.shortBreakError,
+                    errors?.longBreakError,
+                    errors?.intervalError,
+                    errors?.countdownError,
+                ).firstOrNull()
+                if (firstNumericErr != null) {
+                    Text(firstNumericErr, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSubmit(name, focusText, shortText, longText, intervalText, countdownText) { res ->
+                        if (res is TimerPresetValidationResult.Invalid) {
+                            errors = res
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.FocusAccent,
+                    contentColor = StudyColors.OnFocusAccent,
+                ),
+            ) {
+                Text("Save", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = StudyColors.TextSecondary)
+            }
+        },
+    )
 }

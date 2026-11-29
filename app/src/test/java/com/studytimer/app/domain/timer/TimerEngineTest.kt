@@ -6,6 +6,8 @@ import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.OneSessionOverride
 import com.studytimer.app.domain.model.OneSessionStage
 import com.studytimer.app.domain.model.TimerConfig
+import com.studytimer.app.domain.model.TimerPreferencesSnapshot
+import com.studytimer.app.domain.model.TimerPreset
 import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
@@ -1017,5 +1019,193 @@ class TimerEngineTest {
         )
         assertNull(secondDone.nextOverride)
         assertEquals(30L * 60_000L, secondDone.state.plannedDurationMs)
+    }
+
+    @Test
+    fun globalAutoStartSwitchesOverrideAllPresetsWhileNullPreservesUpgradedBehavior() {
+        val presetOff = TimerPreset(
+            id = "p-off",
+            name = "Deep Work",
+            config = TimerConfig(focusMinutes = 50, shortBreakMinutes = 10, autoStartBreak = false, autoStartNextFocus = false),
+        )
+        val presetOn = TimerPreset(
+            id = "p-on",
+            name = "Flow",
+            config = TimerConfig(focusMinutes = 40, shortBreakMinutes = 8, autoStartBreak = true, autoStartNextFocus = true),
+        )
+
+        // Before user sets global switches (null), upgraded user's active preset behavior is preserved
+        val upgraded = TimerPreferencesSnapshot(
+            baseConfig = TimerConfig(autoStartBreak = false, autoStartNextFocus = false),
+            presets = listOf(presetOff, presetOn),
+            activePresetId = presetOn.id,
+            globalAutoStartBreak = null,
+            globalAutoStartNextFocus = null,
+        )
+        assertTrue(upgraded.effectiveAutoStartBreak)
+        assertTrue(upgraded.effectiveAutoStartNextFocus)
+        assertTrue(upgraded.savedPolicy.autoStartBreak)
+        assertTrue(upgraded.savedPolicy.autoStartNextFocus)
+
+        // Once global switches are set, they apply regardless of active preset OR one-session override
+        val globalOn = upgraded.copy(
+            activePresetId = presetOff.id,
+            globalAutoStartBreak = true,
+            globalAutoStartNextFocus = true,
+            oneSessionOverride = OneSessionOverride(
+                mode = TimerMode.POMODORO,
+                config = TimerConfig(focusMinutes = 30, shortBreakMinutes = 5, autoStartBreak = false, autoStartNextFocus = false),
+            ),
+        )
+        assertTrue(globalOn.effectiveAutoStartBreak)
+        assertTrue(globalOn.effectiveAutoStartNextFocus)
+        assertTrue(globalOn.savedPolicy.autoStartBreak)
+        assertTrue(globalOn.effectivePolicyFor(TimerMode.POMODORO).autoStartBreak)
+        assertTrue(globalOn.effectivePolicyFor(TimerMode.POMODORO).autoStartNextFocus)
+    }
+
+    @Test
+    fun focusNaturalTimedBreakResumesSameCountUpWhenAutoNextOnAndNeverFabricatesOnDelayedRecovery() {
+        val autoNextPolicy = defaultPolicy.copy(autoStartNextFocus = true)
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 1)
+        val started = engine.reduce(ActiveTimerState.initial(TimerMode.STOPWATCH, autoNextPolicy), TimerCommand.Start, t0, autoNextPolicy).state
+        // Focus for 15 minutes, then start a 5-minute timed break
+        val tBreakStart = ClockSample(t0.elapsedRealtimeMs + 15L * 60_000L, t0.wallClockMs + 15L * 60_000L, 1)
+        val onBreak = engine.reduce(started, TimerCommand.StartOpenBreak(5L * 60_000L), tBreakStart, autoNextPolicy).state
+        assertEquals(TimerPhase.SHORT_BREAK, onBreak.phase)
+        assertEquals(15L * 60_000L, onBreak.accumulatedElapsedMs)
+
+        // 1. Natural break completion within live grace -> resumes SAME count-up Focus (RUNNING, exact 15m study preserved!)
+        val tBreakDone = ClockSample(tBreakStart.elapsedRealtimeMs + 5L * 60_000L + 1_000L, tBreakStart.wallClockMs + 5L * 60_000L + 1_000L, 1)
+        val resumed = engine.reduce(
+            onBreak,
+            TimerCommand.AlarmFired(onBreak.segmentId!!, onBreak.generation),
+            tBreakDone,
+            autoNextPolicy,
+        )
+        assertEquals(TimerMode.STOPWATCH, resumed.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, resumed.state.phase)
+        assertEquals(TimerStatus.RUNNING, resumed.state.status)
+        assertEquals(15L * 60_000L, resumed.state.accumulatedElapsedMs)
+        assertEquals(t0.wallClockMs, resumed.state.startedWallClockMs)
+        assertEquals(tBreakDone.elapsedRealtimeMs, resumed.state.anchorElapsedRealtimeMs)
+        assertTrue(resumed.effects.any { it is EngineEffect.ShowCompletionNotification && it.nextPhase == TimerPhase.STOPWATCH })
+
+        // 2. Delayed recovery 20 minutes past break end (> live grace) -> MUST land PAUSED with exact 15m, zero fabricated study time!
+        val tDelayed = ClockSample(tBreakStart.elapsedRealtimeMs + 25L * 60_000L, tBreakStart.wallClockMs + 25L * 60_000L, 1)
+        val delayed = engine.reduce(onBreak, TimerCommand.Reconcile, tDelayed, autoNextPolicy)
+        assertEquals(TimerMode.STOPWATCH, delayed.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, delayed.state.phase)
+        assertEquals(TimerStatus.PAUSED, delayed.state.status)
+        assertEquals(15L * 60_000L, delayed.state.accumulatedElapsedMs)
+    }
+
+    @Test
+    fun naturalCountdownCanAutoStartShortBreakThenTransferToCountUpFocusWithoutFabrication() {
+        val policyBoth = defaultPolicy.copy(
+            customCountdownDurationMs = 20L * 60_000L,
+            shortBreakDurationMs = 5L * 60_000L,
+            autoStartBreak = true,
+            autoStartNextFocus = true,
+        )
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 1)
+        val started = engine.reduce(
+            ActiveTimerState.initial(TimerMode.CUSTOM_COUNTDOWN, policyBoth),
+            TimerCommand.Start,
+            t0,
+            policyBoth,
+        ).state
+
+        // 1. Natural Countdown completion -> persists COMPLETED draft and auto-starts configured 5m SHORT_BREAK
+        val tCountdownDone = ClockSample(t0.elapsedRealtimeMs + 20L * 60_000L, t0.wallClockMs + 20L * 60_000L, 1)
+        val intoBreak = engine.reduce(
+            started,
+            TimerCommand.AlarmFired(started.segmentId!!, started.generation),
+            tCountdownDone,
+            policyBoth,
+        )
+        val draft = intoBreak.effects.filterIsInstance<EngineEffect.PersistDraft>().single().draft
+        assertEquals(TimerMode.CUSTOM_COUNTDOWN, draft.mode)
+        assertEquals(CompletionStatus.COMPLETED, draft.completionStatus)
+        assertEquals(20L * 60_000L, draft.actualDurationMs)
+        assertEquals(TimerMode.CUSTOM_COUNTDOWN, intoBreak.state.mode)
+        assertEquals(TimerPhase.SHORT_BREAK, intoBreak.state.phase)
+        assertEquals(TimerStatus.RUNNING, intoBreak.state.status)
+        assertEquals(5L * 60_000L, intoBreak.state.plannedDurationMs)
+        assertEquals(5L * 60_000L, intoBreak.state.remainingAtAnchorMs)
+
+        // 2. Break completes naturally within live grace with autoStartNextFocus ON -> transfers to running count-up Focus!
+        val tBreakDone = ClockSample(tCountdownDone.elapsedRealtimeMs + 5L * 60_000L, tCountdownDone.wallClockMs + 5L * 60_000L, 1)
+        val transferred = engine.reduce(
+            intoBreak.state,
+            TimerCommand.AlarmFired(intoBreak.state.segmentId!!, intoBreak.state.generation),
+            tBreakDone,
+            policyBoth,
+        )
+        assertEquals(TimerMode.STOPWATCH, transferred.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, transferred.state.phase)
+        assertEquals(TimerStatus.RUNNING, transferred.state.status)
+        assertEquals(0L, transferred.state.accumulatedElapsedMs)
+        assertEquals(tBreakDone.elapsedRealtimeMs, transferred.state.anchorElapsedRealtimeMs)
+        assertTrue(transferred.effects.any { it is EngineEffect.CancelAlarm })
+
+        // 3. Delayed recovery past Countdown AND its entire 5m break -> IDLE STOPWATCH, zero fabricated sessions!
+        val tVeryLate = ClockSample(t0.elapsedRealtimeMs + 40L * 60_000L, t0.wallClockMs + 40L * 60_000L, 1)
+        val veryLate = engine.reduce(started, TimerCommand.Reconcile, tVeryLate, policyBoth)
+        assertEquals(1, veryLate.effects.filterIsInstance<EngineEffect.PersistDraft>().size) // Only the real Countdown draft!
+        assertEquals(TimerMode.STOPWATCH, veryLate.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, veryLate.state.phase)
+        assertEquals(TimerStatus.IDLE, veryLate.state.status)
+        assertEquals(0L, veryLate.state.accumulatedElapsedMs)
+
+        // 4. Delayed recovery past Countdown's break (> live grace) -> IDLE STOPWATCH, never fabricates running Focus!
+        val tLateBreak = ClockSample(tCountdownDone.elapsedRealtimeMs + 15L * 60_000L, tCountdownDone.wallClockMs + 15L * 60_000L, 1)
+        val lateBreak = engine.reduce(intoBreak.state, TimerCommand.Reconcile, tLateBreak, policyBoth)
+        assertEquals(TimerMode.STOPWATCH, lateBreak.state.mode)
+        assertEquals(TimerPhase.STOPWATCH, lateBreak.state.phase)
+        assertEquals(TimerStatus.IDLE, lateBreak.state.status)
+
+        // 5. Countdown break finishes with autoStartNextFocus OFF -> returns cleanly to IDLE CUSTOM_COUNTDOWN
+        val breakOff = engine.reduce(
+            intoBreak.state,
+            TimerCommand.AlarmFired(intoBreak.state.segmentId!!, intoBreak.state.generation),
+            tBreakDone,
+            policyBoth.copy(autoStartNextFocus = false),
+        )
+        assertEquals(TimerMode.CUSTOM_COUNTDOWN, breakOff.state.mode)
+        assertEquals(TimerPhase.CUSTOM_COUNTDOWN, breakOff.state.phase)
+        assertEquals(TimerStatus.IDLE, breakOff.state.status)
+        assertEquals(20L * 60_000L, breakOff.state.plannedDurationMs)
+    }
+
+    @Test
+    fun explicitFinishRemainsTerminalAndPolicyChangesLeaveActiveAnchorsUntouched() {
+        val policyBoth = defaultPolicy.copy(autoStartBreak = true, autoStartNextFocus = true)
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 1)
+        val started = engine.reduce(
+            ActiveTimerState.initial(TimerMode.CUSTOM_COUNTDOWN, policyBoth),
+            TimerCommand.Start,
+            t0,
+            policyBoth,
+        ).state
+
+        // Changing policy/auto-start settings while RUNNING MUST NOT touch anchors, remaining, segmentId, or generation!
+        val updatedPolicy = policyBoth.copy(
+            customCountdownDurationMs = 90L * 60_000L,
+            autoStartBreak = false,
+            autoStartNextFocus = false,
+        )
+        val afterPolicyUpdate = engine.reduce(started, TimerCommand.ApplyPolicyToIdle(updatedPolicy), t0, updatedPolicy)
+        assertEquals(started, afterPolicyUpdate.state)
+        assertTrue(afterPolicyUpdate.effects.isEmpty())
+
+        // Explicit FinishEarly on Countdown stays strictly terminal (IDLE, no auto-started break!) even with autoStartBreak ON
+        val tMid = ClockSample(t0.elapsedRealtimeMs + 5L * 60_000L, t0.wallClockMs + 5L * 60_000L, 1)
+        val finished = engine.reduce(started, TimerCommand.FinishEarly, tMid, policyBoth)
+        assertEquals(TimerMode.CUSTOM_COUNTDOWN, finished.state.mode)
+        assertEquals(TimerPhase.CUSTOM_COUNTDOWN, finished.state.phase)
+        assertEquals(TimerStatus.IDLE, finished.state.status)
+        assertTrue(finished.effects.any { it is EngineEffect.CancelAlarm })
+        assertTrue(finished.effects.none { it is EngineEffect.ScheduleAlarm })
     }
 }

@@ -16,11 +16,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,17 +31,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -49,9 +50,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -59,9 +58,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +71,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -81,14 +78,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.studytimer.app.data.os.AlertSoundPreviewPlayer
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.ThemeMode
-import com.studytimer.app.domain.model.TimerConfig
-import com.studytimer.app.domain.model.TimerPreset
-import com.studytimer.app.domain.validation.TimerConfigValidationResult
-import com.studytimer.app.domain.validation.TimerPresetValidationResult
-import com.studytimer.app.domain.validation.TimerPresetValidator
 import com.studytimer.app.ui.theme.StudyColors
 import com.studytimer.app.ui.theme.accentPreviewColor
 
@@ -145,54 +138,23 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun SettingsScreen(
     uiState: SettingsUiState,
     onRefreshExactAlarm: () -> Unit,
+    onUpdateGlobalAutoTransitions: (autoStartBreak: Boolean, autoStartNextFocus: Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAccentPalette: (AccentPalette) -> Unit,
-    onSetKeepScreenOn: (Boolean) -> Unit,
     onSetCompletionSound: (CompletionSound) -> Unit,
     onSetCompletionVibration: (Boolean) -> Unit,
-    onSuggestedExportFileName: () -> String,
-    onExportToUri: (android.content.ContentResolver, Uri) -> Unit,
-    onExportCancelled: () -> Unit,
-    onEraseAllStudyData: () -> Unit,
-    onSaveBaseConfig: (
-        focusText: String,
-        shortBreakText: String,
-        longBreakText: String,
-        intervalText: String,
-        countdownText: String,
-        autoStartBreak: Boolean,
-        autoStartNextFocus: Boolean,
-        onResult: (TimerConfigValidationResult) -> Unit,
-    ) -> Unit,
-    onUpdateBaseAutoTransitions: (autoStartBreak: Boolean, autoStartNextFocus: Boolean) -> Unit,
-    onResetBaseToClassic: (onDone: (TimerConfig) -> Unit) -> Unit,
-    onSelectPreset: (String?) -> Unit,
-    onCreatePreset: (
-        rawName: String,
-        focusText: String,
-        shortBreakText: String,
-        longBreakText: String,
-        intervalText: String,
-        countdownText: String,
-        autoStartBreak: Boolean,
-        autoStartNextFocus: Boolean,
-        onResult: (TimerPresetValidationResult) -> Unit,
-    ) -> Unit,
-    onUpdatePreset: (
-        presetId: String,
-        rawName: String,
-        focusText: String,
-        shortBreakText: String,
-        longBreakText: String,
-        intervalText: String,
-        countdownText: String,
-        autoStartBreak: Boolean,
-        autoStartNextFocus: Boolean,
-        onResult: (TimerPresetValidationResult) -> Unit,
-    ) -> Unit,
-    onDeletePreset: (String) -> Unit,
+    onImportCustomSound: (Context, Uri, (String) -> Unit) -> Unit,
+    onRemoveCustomSound: (Context) -> Unit,
+    onOpenSubjects: () -> Unit,
+    onOpenDataPrivacy: () -> Unit,
 ) {
     val context = LocalContext.current
+    val previewPlayer = remember(context) { AlertSoundPreviewPlayer(context) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(previewPlayer) {
+        onDispose { previewPlayer.stop() }
+    }
+
     var notificationAvailability by remember { mutableStateOf(evaluateNotificationAvailability(context)) }
     var requestedNotificationInSession by rememberSaveable { mutableStateOf(false) }
 
@@ -202,16 +164,20 @@ fun SettingsScreen(
         notificationAvailability = evaluateNotificationAvailability(context)
     }
 
-    val exportDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
+    val soundPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            onExportToUri(context.contentResolver, uri)
-        } else {
-            onExportCancelled()
+            previewError = null
+            onImportCustomSound(context, uri) { fileName ->
+                previewPlayer.playPreview(
+                    sound = CompletionSound.CUSTOM,
+                    customSoundFileName = fileName,
+                    onError = { err -> previewError = err },
+                )
+            }
         }
     }
-    var showEraseAllDialog by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAvailability = evaluateNotificationAvailability(context)
@@ -220,28 +186,7 @@ fun SettingsScreen(
 
     val prefs = uiState.preferences
     val appearance = uiState.appearance
-    val base = prefs.baseConfig
-
-    var focusText by rememberSaveable { mutableStateOf(base.focusMinutes.toString()) }
-    var shortBreakText by rememberSaveable { mutableStateOf(base.shortBreakMinutes.toString()) }
-    var longBreakText by rememberSaveable { mutableStateOf(base.longBreakMinutes.toString()) }
-    var intervalText by rememberSaveable { mutableStateOf(base.longBreakInterval.toString()) }
-    var countdownText by rememberSaveable { mutableStateOf(base.customCountdownMinutes.toString()) }
-    var baseErrors by remember { mutableStateOf<TimerConfigValidationResult.Invalid?>(null) }
-    var baseSavedNotice by remember { mutableStateOf(false) }
-
-    LaunchedEffect(base) {
-        focusText = base.focusMinutes.toString()
-        shortBreakText = base.shortBreakMinutes.toString()
-        longBreakText = base.longBreakMinutes.toString()
-        intervalText = base.longBreakInterval.toString()
-        countdownText = base.customCountdownMinutes.toString()
-        baseErrors = null
-    }
-
-    var showCreatePreset by remember { mutableStateOf(false) }
-    var editingPreset by remember { mutableStateOf<TimerPreset?>(null) }
-    var deletingPreset by remember { mutableStateOf<TimerPreset?>(null) }
+    val alerts = uiState.alertSettings
 
     Column(
         modifier = Modifier
@@ -254,7 +199,48 @@ fun SettingsScreen(
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, color = StudyColors.TextPrimary)
 
-        // 1. Appearance & Screen card
+        // 1. Global Auto-Start Transitions card (near top, applies across all presets & modes)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = StudyColors.Surface,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Timer Transitions",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudyColors.TextPrimary,
+                )
+                SettingsToggleRow(
+                    title = "Auto-start breaks",
+                    subtitle = "Starts breaks after Pomodoro focus or Countdown completes.",
+                    checked = prefs.effectiveAutoStartBreak,
+                    onCheckedChange = { checked ->
+                        onUpdateGlobalAutoTransitions(checked, prefs.effectiveAutoStartNextFocus)
+                    },
+                )
+                HorizontalDivider(color = StudyColors.BorderSubtle)
+                SettingsToggleRow(
+                    title = "Auto-start next focus",
+                    subtitle = "Resumes Focus after timed breaks, starts next Pomodoro focus, or continues into Focus after a Countdown break.",
+                    checked = prefs.effectiveAutoStartNextFocus,
+                    onCheckedChange = { checked ->
+                        onUpdateGlobalAutoTransitions(prefs.effectiveAutoStartBreak, checked)
+                    },
+                )
+                Text(
+                    text = "Applies globally across all presets. Explicit Finish always stops.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextMuted,
+                )
+            }
+        }
+
+        // 2. Permissions & Reliability card (Notifications & Exact Alarms near top)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -266,15 +252,324 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Appearance & Screen",
+                    text = "Notifications & Alarms",
                     style = MaterialTheme.typography.titleMedium,
                     color = StudyColors.TextPrimary,
                 )
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Completion notifications",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = StudyColors.TextPrimary,
+                        )
+                        Text(
+                            text = when (notificationAvailability) {
+                                NotificationAvailability.ENABLED -> "Enabled"
+                                NotificationAvailability.DENIED_API33_PLUS -> "Off — tap Enable for completion alerts"
+                                NotificationAvailability.DISABLED_IN_SYSTEM_SETTINGS -> "Disabled in Android notification settings"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (notificationAvailability == NotificationAvailability.ENABLED) {
+                                StudyColors.BreakAccent
+                            } else {
+                                StudyColors.WarningAccent
+                            },
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    when (notificationAvailability) {
+                        NotificationAvailability.ENABLED -> {
+                            OutlinedButton(
+                                onClick = { openAppNotificationSettings(context) },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("System")
+                            }
+                        }
+                        NotificationAvailability.DENIED_API33_PLUS -> {
+                            FilledTonalButton(
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val activity = context.findActivity()
+                                        val shouldShowRationale = activity != null &&
+                                            ActivityCompat.shouldShowRequestPermissionRationale(
+                                                activity,
+                                                Manifest.permission.POST_NOTIFICATIONS,
+                                            )
+                                        if (requestedNotificationInSession && !shouldShowRationale) {
+                                            openAppNotificationSettings(context)
+                                        } else {
+                                            requestedNotificationInSession = true
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    } else {
+                                        openAppNotificationSettings(context)
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("Enable")
+                            }
+                        }
+                        NotificationAvailability.DISABLED_IN_SYSTEM_SETTINGS -> {
+                            OutlinedButton(
+                                onClick = { openAppNotificationSettings(context) },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("Settings")
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = StudyColors.BorderSubtle)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Exact alarms",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = StudyColors.TextPrimary,
+                        )
+                        Text(
+                            text = if (uiState.exactAlarmGranted) {
+                                "Allowed — background completions fire on time"
+                            } else {
+                                "Inexact — Android may delay background alerts"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (uiState.exactAlarmGranted) {
+                                StudyColors.BreakAccent
+                            } else {
+                                StudyColors.WarningAccent
+                            },
+                        )
+                    }
+                    if (!uiState.exactAlarmGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        FilledTonalButton(
+                            onClick = { openExactAlarmSettings(context) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("Allow")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Completion Alerts (Built-in previews, local sound import, and vibration)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = StudyColors.Surface,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Alert Sound & Vibration",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StudyColors.TextPrimary,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            previewError = null
+                            previewPlayer.playPreview(
+                                sound = alerts.completionSound,
+                                customSoundFileName = alerts.customSoundFileName,
+                                onError = { err -> previewError = err },
+                            )
+                        },
+                        enabled = alerts.completionSound != CompletionSound.SILENT,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Preview")
+                    }
+                }
+
+                val soundChoices = remember(alerts.hasCustomSound) {
+                    buildList {
+                        add(CompletionSound.SYSTEM_DEFAULT)
+                        add(CompletionSound.GENTLE_CHIME)
+                        add(CompletionSound.SOFT_BELL)
+                        if (alerts.hasCustomSound) add(CompletionSound.CUSTOM)
+                        add(CompletionSound.SILENT)
+                    }
+                }
+
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(soundChoices, key = { it.name }) { sound ->
+                        val chipLabel = if (sound == CompletionSound.CUSTOM) {
+                            alerts.customSoundDisplayName?.take(20) ?: "Custom"
+                        } else {
+                            sound.label
+                        }
+                        FilterChip(
+                            selected = alerts.completionSound == sound,
+                            onClick = {
+                                previewError = null
+                                onSetCompletionSound(sound)
+                                if (sound != CompletionSound.SILENT) {
+                                    previewPlayer.playPreview(
+                                        sound = sound,
+                                        customSoundFileName = alerts.customSoundFileName,
+                                        onError = { err -> previewError = err },
+                                    )
+                                } else {
+                                    previewPlayer.stop()
+                                }
+                            },
+                            label = { Text(chipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                                containerColor = StudyColors.SurfaceElevated,
+                                labelColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
+                }
+
+                // Local sound import row (uses Android picker OpenDocument; no broad storage permissions)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            soundPickerLauncher.launch(arrayOf("audio/*"))
+                        },
+                        enabled = !uiState.isImportingSound,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AudioFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (uiState.isImportingSound) "Importing…"
+                            else if (alerts.hasCustomSound) "Change Local Sound"
+                            else "Import Local Sound"
+                        )
+                    }
+                    if (alerts.hasCustomSound) {
+                        TextButton(
+                            onClick = {
+                                previewPlayer.stop()
+                                previewError = null
+                                onRemoveCustomSound(context)
+                            },
+                            enabled = !uiState.isImportingSound,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = StudyColors.DangerAccent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Remove", color = StudyColors.DangerAccent)
+                        }
+                    }
+                }
+
+                if (alerts.hasCustomSound && !alerts.customSoundDisplayName.isNullOrBlank()) {
+                    Text(
+                        text = "Imported: ${alerts.customSoundDisplayName} (stored privately in Zaman)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextSecondary,
+                    )
+                }
+
+                previewError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.DangerAccent,
+                    )
+                }
+
+                when (val status = uiState.soundImportStatus) {
+                    DataOperationStatus.Idle -> Unit
+                    is DataOperationStatus.Success -> Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.BreakAccent,
+                    )
+                    is DataOperationStatus.Info -> Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextSecondary,
+                    )
+                    is DataOperationStatus.Error -> Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.DangerAccent,
+                    )
+                }
+
+                HorizontalDivider(color = StudyColors.BorderSubtle)
+
+                SettingsToggleRow(
+                    title = "Vibrate on completion",
+                    subtitle = "Uses dedicated Android notification channels so system overrides stay intact.",
+                    checked = alerts.vibrationEnabled,
+                    onCheckedChange = onSetCompletionVibration,
+                )
+            }
+        }
+
+        // 4. Appearance card (compact Theme & Accent; clock font/background/awake live in Full Screen)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = StudyColors.Surface,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
-                    text = "Theme",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = StudyColors.TextSecondary,
+                    text = "Appearance",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudyColors.TextPrimary,
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     ThemeMode.entries.forEachIndexed { index, mode ->
@@ -298,12 +593,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-
-                Text(
-                    text = "Accent",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = StudyColors.TextSecondary,
-                )
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -331,410 +620,91 @@ fun SettingsScreen(
                         )
                     }
                 }
-
-                HorizontalDivider(color = StudyColors.BorderSubtle)
-
                 Text(
-                    text = "Clock font, background, and Keep screen on controls live inside Full Screen clock controls on Focus.",
+                    text = "Timer durations & presets live on Focus. Clock font, background, and Keep screen on live in Full Screen.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = StudyColors.TextMuted,
                 )
             }
         }
 
-        // 2. Timer Presets card
+        // 5. Direct Subjects shortcut + Quiet Data & privacy drill-in
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
             border = BorderStroke(1.dp, StudyColors.BorderSubtle),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Timer Presets",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = StudyColors.TextPrimary,
-                    )
-                    FilledTonalButton(
-                        onClick = { showCreatePreset = true },
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("New Preset")
-                    }
-                }
-
-                PresetListRow(
-                    name = "Default (Base)",
-                    summary = buildConfigSummary(base),
-                    isActive = prefs.activePresetId == null,
-                    canEditOrDelete = false,
-                    onSelect = { onSelectPreset(null) },
-                    onEdit = {},
-                    onDelete = {},
+            Column {
+                SettingsDrillInRow(
+                    icon = Icons.Rounded.Bookmark,
+                    title = "Subjects",
+                    subtitle = "Create, rename, or remove study subjects",
+                    onClick = onOpenSubjects,
                 )
-
-                prefs.presets.forEach { preset ->
-                    HorizontalDivider(color = StudyColors.BorderSubtle)
-                    PresetListRow(
-                        name = preset.name,
-                        summary = buildConfigSummary(preset.config),
-                        isActive = prefs.activePresetId == preset.id,
-                        canEditOrDelete = true,
-                        onSelect = { onSelectPreset(preset.id) },
-                        onEdit = { editingPreset = preset },
-                        onDelete = { deletingPreset = preset },
-                    )
-                }
+                HorizontalDivider(
+                    color = StudyColors.BorderSubtle,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                SettingsDrillInRow(
+                    icon = Icons.Rounded.Shield,
+                    title = "Data & privacy",
+                    subtitle = "Offline storage, JSON export, and erase study data",
+                    onClick = onOpenDataPrivacy,
+                )
             }
         }
+    }
+}
 
-        // 3. Base Timer Settings card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = StudyColors.Surface,
-            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+@Composable
+fun DataPrivacyScreen(
+    uiState: SettingsUiState,
+    onBack: () -> Unit,
+    onSuggestedExportFileName: () -> String,
+    onExportToUri: (android.content.ContentResolver, Uri) -> Unit,
+    onExportCancelled: () -> Unit,
+    onEraseAllStudyData: () -> Unit,
+) {
+    val context = LocalContext.current
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            onExportToUri(context.contentResolver, uri)
+        } else {
+            onExportCancelled()
+        }
+    }
+    var showEraseAllDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudyColors.Canvas)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Default (Base) Timer Settings",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = StudyColors.TextPrimary,
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to Settings",
+                    tint = StudyColors.TextPrimary,
                 )
-                val activePreset = prefs.activePreset
-                if (activePreset != null) {
-                    Text(
-                        text = "Preset \"${activePreset.name}\" is active; base settings remain preserved.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextSecondary,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CompactIntField(
-                        label = "Focus (m)",
-                        value = focusText,
-                        onValueChange = {
-                            focusText = it
-                            baseErrors = baseErrors?.copy(focusError = null)
-                            baseSavedNotice = false
-                        },
-                        error = baseErrors?.focusError,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompactIntField(
-                        label = "Short (m)",
-                        value = shortBreakText,
-                        onValueChange = {
-                            shortBreakText = it
-                            baseErrors = baseErrors?.copy(shortBreakError = null)
-                            baseSavedNotice = false
-                        },
-                        error = baseErrors?.shortBreakError,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompactIntField(
-                        label = "Long (m)",
-                        value = longBreakText,
-                        onValueChange = {
-                            longBreakText = it
-                            baseErrors = baseErrors?.copy(longBreakError = null)
-                            baseSavedNotice = false
-                        },
-                        error = baseErrors?.longBreakError,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CompactIntField(
-                        label = "Long break every",
-                        value = intervalText,
-                        onValueChange = {
-                            intervalText = it
-                            baseErrors = baseErrors?.copy(intervalError = null)
-                            baseSavedNotice = false
-                        },
-                        error = baseErrors?.intervalError,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompactIntField(
-                        label = "Countdown (m)",
-                        value = countdownText,
-                        onValueChange = {
-                            countdownText = it
-                            baseErrors = baseErrors?.copy(countdownError = null)
-                            baseSavedNotice = false
-                        },
-                        error = baseErrors?.countdownError,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                listOfNotNull(
-                    baseErrors?.focusError,
-                    baseErrors?.shortBreakError,
-                    baseErrors?.longBreakError,
-                    baseErrors?.intervalError,
-                    baseErrors?.countdownError,
-                ).forEach { err ->
-                    Text(err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
-                }
-
-                HorizontalDivider(color = StudyColors.BorderSubtle)
-
-                ToggleSettingRow(
-                    title = "Auto-start breaks",
-                    subtitle = "Start breaks automatically after focus completes",
-                    checked = base.autoStartBreak,
-                    onCheckedChange = { checked ->
-                        onUpdateBaseAutoTransitions(checked, base.autoStartNextFocus)
-                    },
-                )
-
-                ToggleSettingRow(
-                    title = "Auto-start next focus",
-                    subtitle = "Start focus automatically after a break finishes on time",
-                    checked = base.autoStartNextFocus,
-                    onCheckedChange = { checked ->
-                        onUpdateBaseAutoTransitions(base.autoStartBreak, checked)
-                    },
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            onResetBaseToClassic { classic ->
-                                focusText = classic.focusMinutes.toString()
-                                shortBreakText = classic.shortBreakMinutes.toString()
-                                longBreakText = classic.longBreakMinutes.toString()
-                                intervalText = classic.longBreakInterval.toString()
-                                countdownText = classic.customCountdownMinutes.toString()
-                                baseErrors = null
-                                baseSavedNotice = true
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text("Reset 25/5/15", maxLines = 1)
-                    }
-                    Button(
-                        onClick = {
-                            onSaveBaseConfig(
-                                focusText,
-                                shortBreakText,
-                                longBreakText,
-                                intervalText,
-                                countdownText,
-                                base.autoStartBreak,
-                                base.autoStartNextFocus,
-                            ) { result ->
-                                when (result) {
-                                    is TimerConfigValidationResult.Valid -> {
-                                        baseErrors = null
-                                        baseSavedNotice = true
-                                    }
-                                    is TimerConfigValidationResult.Invalid -> {
-                                        baseErrors = result
-                                        baseSavedNotice = false
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1.2f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = StudyColors.FocusAccent,
-                            contentColor = StudyColors.OnFocusAccent,
-                        ),
-                    ) {
-                        Text(if (baseSavedNotice) "Saved" else "Save Base Settings", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
+            Text(
+                text = "Data & privacy",
+                style = MaterialTheme.typography.headlineSmall,
+                color = StudyColors.TextPrimary,
+            )
         }
 
-        // 4. Alerts & Permissions (Optional) card
-        val alerts = uiState.alertSettings
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = StudyColors.Surface,
-            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    text = "Alerts & Permissions (Optional)",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = StudyColors.TextPrimary,
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Completion Sound",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.TextPrimary,
-                    )
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(CompletionSound.entries, key = { it.name }) { sound ->
-                            FilterChip(
-                                selected = alerts.completionSound == sound,
-                                onClick = { onSetCompletionSound(sound) },
-                                label = { Text(sound.label, maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = StudyColors.FocusAccentDim,
-                                    selectedLabelColor = StudyColors.TextPrimary,
-                                    containerColor = StudyColors.SurfaceElevated,
-                                    labelColor = StudyColors.TextSecondary,
-                                ),
-                            )
-                        }
-                    }
-                    ToggleSettingRow(
-                        title = "Completion vibration",
-                        subtitle = "Vibrate when a timer segment completes",
-                        checked = alerts.vibrationEnabled,
-                        onCheckedChange = onSetCompletionVibration,
-                    )
-                    Text(
-                        text = "System channel settings, Do Not Disturb, or mute can override app sound and vibration.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextMuted,
-                    )
-                }
-
-                HorizontalDivider(color = StudyColors.BorderSubtle)
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val (statusText, statusColor) = when (notificationAvailability) {
-                        NotificationAvailability.ENABLED ->
-                            "Allowed — completion alerts enabled" to StudyColors.BreakAccent
-                        NotificationAvailability.DENIED_API33_PLUS ->
-                            "Not allowed — timer still completes and saves locally" to StudyColors.TextSecondary
-                        NotificationAvailability.DISABLED_IN_SYSTEM_SETTINGS ->
-                            "Disabled in system settings — timer still works offline" to StudyColors.WarningAccent
-                    }
-
-                    Text(
-                        text = "Completion Notifications",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.TextPrimary,
-                    )
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = statusColor,
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            notificationAvailability == NotificationAvailability.DENIED_API33_PLUS
-                        ) {
-                            val activity = context.findActivity()
-                            val canPromptAgain = !requestedNotificationInSession ||
-                                (activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
-                                    activity,
-                                    Manifest.permission.POST_NOTIFICATIONS,
-                                ))
-                            FilledTonalButton(
-                                onClick = {
-                                    if (canPromptAgain) {
-                                        requestedNotificationInSession = true
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        openAppNotificationSettings(context)
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                            ) {
-                                Text(if (canPromptAgain) "Allow Notifications" else "Open System Settings")
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = { openAppNotificationSettings(context) },
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Notification Settings")
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = StudyColors.BorderSubtle)
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val exactStatusText = when {
-                        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ->
-                            "Exact alarms supported automatically on this Android version"
-                        uiState.exactAlarmGranted ->
-                            "Allowed — background completion alarms fire on time"
-                        else ->
-                            "Inexact fallback active — allow exact alarms for on-time alerts"
-                    }
-                    val exactStatusColor = if (uiState.exactAlarmGranted || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                        StudyColors.BreakAccent
-                    } else {
-                        StudyColors.TextSecondary
-                    }
-
-                    Text(
-                        text = "Exact Background Alarms",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.TextPrimary,
-                    )
-                    Text(
-                        text = exactStatusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = exactStatusColor,
-                    )
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        OutlinedButton(
-                            onClick = { openExactAlarmSettings(context) },
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text(if (uiState.exactAlarmGranted) "Manage Exact Alarms" else "Allow Exact Alarms")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Data & Privacy card (SAF Export + Confirmed Bulk Erase)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -746,12 +716,12 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Data & Privacy",
+                    text = "Local-only storage",
                     style = MaterialTheme.typography.titleMedium,
                     color = StudyColors.TextPrimary,
                 )
                 Text(
-                    text = "Export saved sessions and subjects to a versioned UTF-8 JSON file you choose. In-app import is not included in this prototype.",
+                    text = "All sessions, subjects, goals, and custom media stay on this device with no internet permission and Android Auto Backup disabled. Export writes a UTF-8 JSON archive (schema v1: subjects and saved sessions) only to the location you choose.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = StudyColors.TextSecondary,
                 )
@@ -761,55 +731,68 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     FilledTonalButton(
-                        onClick = {
-                            if (!uiState.isDataOperationRunning) {
-                                exportDocumentLauncher.launch(onSuggestedExportFileName())
-                            }
-                        },
+                        onClick = { exportDocumentLauncher.launch(onSuggestedExportFileName()) },
                         enabled = !uiState.isDataOperationRunning,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Text(
-                            text = if (uiState.isDataOperationRunning) "Working…" else "Export JSON",
-                            maxLines = 1,
-                        )
+                        Text(if (uiState.isDataOperationRunning) "Working…" else "Export JSON")
                     }
                     OutlinedButton(
-                        onClick = {
-                            if (!uiState.isDataOperationRunning) {
-                                showEraseAllDialog = true
-                            }
-                        },
+                        onClick = { showEraseAllDialog = true },
                         enabled = !uiState.isDataOperationRunning,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, StudyColors.DangerAccent.copy(alpha = 0.65f)),
                     ) {
-                        Text(
-                            text = "Erase Study Data",
-                            color = if (uiState.isDataOperationRunning) StudyColors.TextMuted else StudyColors.DangerAccent,
-                            maxLines = 1,
-                        )
+                        Text("Erase Study Data", color = StudyColors.DangerAccent)
                     }
                 }
 
                 when (val status = uiState.dataOperationStatus) {
                     DataOperationStatus.Idle -> Unit
-                    is DataOperationStatus.Success -> Text(
-                        text = status.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.BreakAccent,
-                    )
-                    is DataOperationStatus.Info -> Text(
-                        text = status.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextSecondary,
-                    )
-                    is DataOperationStatus.Error -> Text(
-                        text = status.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.DangerAccent,
-                    )
+                    is DataOperationStatus.Success -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = StudyColors.BreakAccentDim,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = status.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextPrimary,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                    is DataOperationStatus.Info -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = StudyColors.SurfaceElevated,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = status.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextSecondary,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                    is DataOperationStatus.Error -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = StudyColors.DangerAccent.copy(alpha = 0.16f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = status.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.DangerAccent,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -817,15 +800,14 @@ fun SettingsScreen(
 
     if (showEraseAllDialog) {
         AlertDialog(
-            onDismissRequest = { showEraseAllDialog = false },
+            onDismissRequest = { if (!uiState.isDataOperationRunning) showEraseAllDialog = false },
             containerColor = StudyColors.Surface,
             titleContentColor = StudyColors.TextPrimary,
             textContentColor = StudyColors.TextSecondary,
-            title = { Text("Erase all study data?") },
+            title = { Text("Erase all local study data?") },
             text = {
                 Text(
-                    "This permanently deletes all saved study sessions, subjects, 7-day study goals, pending completion drafts, recent subject selection, and resets any active or paused timer (cancelling pending alarms).\n\n" +
-                        "Your appearance, alert preferences, base timer settings, and saved presets will be kept."
+                    "This permanently deletes all saved study sessions, subjects, 7-day study goals, pending completion drafts, your recent subject selection, any temporary one-session override, and resets the active timer (cancelling any scheduled alarm).\n\nTheme, accent, alert sound, base timer defaults, and saved presets are preserved. Consider exporting JSON first."
                 )
             },
             confirmButton = {
@@ -844,79 +826,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showEraseAllDialog = false }) {
-                    Text("Cancel", color = StudyColors.TextSecondary)
-                }
-            },
-        )
-    }
-
-    if (showCreatePreset) {
-        PresetEditorSheet(
-            existingPreset = null,
-            seedConfig = base,
-            onDismiss = { showCreatePreset = false },
-            onSubmit = { name, f, sb, lb, iv, cd, ab, af, onResult ->
-                onCreatePreset(name, f, sb, lb, iv, cd, ab, af) { result ->
-                    onResult(result)
-                    if (result is TimerPresetValidationResult.Valid) {
-                        showCreatePreset = false
-                    }
-                }
-            },
-        )
-    }
-
-    editingPreset?.let { preset ->
-        PresetEditorSheet(
-            existingPreset = preset,
-            seedConfig = preset.config,
-            onDismiss = { editingPreset = null },
-            onSubmit = { name, f, sb, lb, iv, cd, ab, af, onResult ->
-                onUpdatePreset(preset.id, name, f, sb, lb, iv, cd, ab, af) { result ->
-                    onResult(result)
-                    if (result is TimerPresetValidationResult.Valid) {
-                        editingPreset = null
-                    }
-                }
-            },
-        )
-    }
-
-    deletingPreset?.let { preset ->
-        val wasActive = prefs.activePresetId == preset.id
-        AlertDialog(
-            onDismissRequest = { deletingPreset = null },
-            containerColor = StudyColors.Surface,
-            titleContentColor = StudyColors.TextPrimary,
-            textContentColor = StudyColors.TextSecondary,
-            title = { Text("Delete preset?") },
-            text = {
-                Text(
-                    buildString {
-                        append("Delete \"${preset.name}\"? Your Default (Base) settings will remain intact.")
-                        if (wasActive) {
-                            append(" The timer will switch back to Default for future phases without disturbing an active segment.")
-                        }
-                    }
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeletePreset(preset.id)
-                        deletingPreset = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = StudyColors.DangerAccent,
-                        contentColor = StudyColors.OnDangerAccent,
-                    ),
+                TextButton(
+                    onClick = { showEraseAllDialog = false },
+                    enabled = !uiState.isDataOperationRunning,
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingPreset = null }) {
                     Text("Cancel", color = StudyColors.TextSecondary)
                 }
             },
@@ -925,100 +838,59 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun PresetListRow(
-    name: String,
-    summary: String,
-    isActive: Boolean,
-    canEditOrDelete: Boolean,
-    onSelect: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
+private fun SettingsDrillInRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
 ) {
-    Row(
+    Surface(
+        onClick = onClick,
+        color = StudyColors.Surface,
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = StudyColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = StudyColors.FocusAccent,
+                    modifier = Modifier.size(20.dp),
                 )
-                if (isActive) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = StudyColors.FocusAccentDim,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = StudyColors.FocusAccent,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Active", style = MaterialTheme.typography.labelLarge, color = StudyColors.FocusAccent)
-                        }
-                    }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = StudyColors.TextPrimary,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextSecondary,
+                    )
                 }
             }
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = StudyColors.TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = StudyColors.TextMuted,
             )
         }
-
-        if (!isActive) {
-            TextButton(onClick = onSelect) {
-                Text("Use", color = StudyColors.FocusAccent)
-            }
-        }
-        if (canEditOrDelete) {
-            IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Edit, contentDescription = "Edit preset", tint = StudyColors.TextSecondary)
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete preset", tint = StudyColors.DangerAccent)
-            }
-        }
     }
 }
 
 @Composable
-private fun CompactIntField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    error: String?,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { input -> onValueChange(input.filter { it.isDigit() }) },
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        singleLine = true,
-        isError = error != null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier,
-    )
-}
-
-/**
- * Single merged accessible switch row exposing label, subtitle, checked state, and toggle action
- * on one semantic Role.Switch node (zero unlabeled child checkable nodes).
- */
-@Composable
-private fun ToggleSettingRow(
+private fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1027,7 +899,6 @@ private fun ToggleSettingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .toggleable(
                 value = checked,
                 role = Role.Switch,
@@ -1035,216 +906,13 @@ private fun ToggleSettingRow(
             )
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = StudyColors.TextPrimary)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = StudyColors.TextPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextSecondary)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null)
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PresetEditorSheet(
-    existingPreset: TimerPreset?,
-    seedConfig: TimerConfig,
-    onDismiss: () -> Unit,
-    onSubmit: (
-        rawName: String,
-        focusText: String,
-        shortBreakText: String,
-        longBreakText: String,
-        intervalText: String,
-        countdownText: String,
-        autoStartBreak: Boolean,
-        autoStartNextFocus: Boolean,
-        onResult: (TimerPresetValidationResult) -> Unit,
-    ) -> Unit,
-) {
-    val sheetKey = existingPreset?.id ?: "new_preset"
-    var name by rememberSaveable(sheetKey) { mutableStateOf(existingPreset?.name.orEmpty()) }
-    var focusText by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.focusMinutes.toString()) }
-    var shortBreakText by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.shortBreakMinutes.toString()) }
-    var longBreakText by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.longBreakMinutes.toString()) }
-    var intervalText by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.longBreakInterval.toString()) }
-    var countdownText by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.customCountdownMinutes.toString()) }
-    var autoStartBreak by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.autoStartBreak) }
-    var autoStartNextFocus by rememberSaveable(sheetKey) { mutableStateOf(seedConfig.autoStartNextFocus) }
-    var errors by remember { mutableStateOf<TimerPresetValidationResult.Invalid?>(null) }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = StudyColors.Surface,
-        contentColor = StudyColors.TextPrimary,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = if (existingPreset == null) "New Timer Preset" else "Edit Preset",
-                style = MaterialTheme.typography.headlineSmall,
-                color = StudyColors.TextPrimary,
-            )
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    errors = errors?.copy(nameError = null)
-                },
-                label = { Text("Preset name") },
-                singleLine = true,
-                isError = errors?.nameError != null,
-                supportingText = {
-                    val err = errors?.nameError
-                    if (err != null) {
-                        Text(err, color = StudyColors.DangerAccent)
-                    } else {
-                        Text("${name.trim().length}/${TimerPresetValidator.MAX_PRESET_NAME_LENGTH}")
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CompactIntField(
-                    label = "Focus (m)",
-                    value = focusText,
-                    onValueChange = { focusText = it; errors = errors?.copy(focusError = null) },
-                    error = errors?.focusError,
-                    modifier = Modifier.weight(1f),
-                )
-                CompactIntField(
-                    label = "Short (m)",
-                    value = shortBreakText,
-                    onValueChange = { shortBreakText = it; errors = errors?.copy(shortBreakError = null) },
-                    error = errors?.shortBreakError,
-                    modifier = Modifier.weight(1f),
-                )
-                CompactIntField(
-                    label = "Long (m)",
-                    value = longBreakText,
-                    onValueChange = { longBreakText = it; errors = errors?.copy(longBreakError = null) },
-                    error = errors?.longBreakError,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CompactIntField(
-                    label = "Long break every",
-                    value = intervalText,
-                    onValueChange = { intervalText = it; errors = errors?.copy(intervalError = null) },
-                    error = errors?.intervalError,
-                    modifier = Modifier.weight(1f),
-                )
-                CompactIntField(
-                    label = "Countdown (m)",
-                    value = countdownText,
-                    onValueChange = { countdownText = it; errors = errors?.copy(countdownError = null) },
-                    error = errors?.countdownError,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            listOfNotNull(
-                errors?.focusError,
-                errors?.shortBreakError,
-                errors?.longBreakError,
-                errors?.intervalError,
-                errors?.countdownError,
-            ).forEach { err ->
-                Text(err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
-            }
-
-            ToggleSettingRow(
-                title = "Auto-start breaks",
-                subtitle = "Begin break immediately after focus completes",
-                checked = autoStartBreak,
-                onCheckedChange = { autoStartBreak = it },
-            )
-            ToggleSettingRow(
-                title = "Auto-start next focus",
-                subtitle = "Begin next focus after break finishes on time",
-                checked = autoStartNextFocus,
-                onCheckedChange = { autoStartNextFocus = it },
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Text("Cancel", color = StudyColors.TextSecondary)
-                }
-                Button(
-                    onClick = {
-                        onSubmit(
-                            name,
-                            focusText,
-                            shortBreakText,
-                            longBreakText,
-                            intervalText,
-                            countdownText,
-                            autoStartBreak,
-                            autoStartNextFocus,
-                        ) { res ->
-                            if (res is TimerPresetValidationResult.Invalid) {
-                                errors = res
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = StudyColors.FocusAccent,
-                        contentColor = StudyColors.OnFocusAccent,
-                    ),
-                ) {
-                    Text(
-                        text = if (existingPreset == null) "Create Preset" else "Save Preset",
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun buildConfigSummary(config: TimerConfig): String {
-    val autoParts = buildList {
-        if (config.autoStartBreak) add("Auto-break")
-        if (config.autoStartNextFocus) add("Auto-focus")
-    }
-    val baseSummary = config.summaryText()
-    return if (autoParts.isEmpty()) baseSummary else "$baseSummary • ${autoParts.joinToString(", ")}"
 }

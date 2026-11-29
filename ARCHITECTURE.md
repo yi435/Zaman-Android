@@ -100,7 +100,13 @@ Wall-clock recovery across a reboot cannot disambiguate every clock change that 
   - Cancels any pending alarm and resets active timer state (`Reset` resets current phase to `IDLE`; `Stop Cycle` resets Pomodoro to Focus 1/4 with `completedFocusCountInCycle = 0`).
   - **Never deletes existing `CompletionDraft` records** — pending drafts remain available for Save or Discard.
 
-### 3.4 Transition Defaults & Bounded Catch-Up Rule
+### 3.4 Global Transition Switches, Cross-Mode Transitions & Bounded Catch-Up Rule
+- **Global transition switches**: `global_auto_start_break` and `global_auto_start_next_focus` (nullable booleans in DataStore) override preset-level transition flags once explicitly set in Settings. When `null` on upgrade, existing users retain their active preset or base setting until they toggle the global switch. Toggling transition switches never mutates an already `RUNNING` or `PAUSED` segment's anchors, remaining time, or generation.
+- **Terminal explicit finish**: Explicit `Finish` / `Finish & Save` always stops in `IDLE` and never auto-starts a break or next focus.
+- **Cross-mode natural completion rules**:
+  - **Pomodoro**: Natural focus completion starts `SHORT_BREAK` / `LONG_BREAK` when `autoStartBreak` is on (bounded catch-up); natural break completion starts next `FOCUS` within `AUTO_START_LIVE_GRACE_MS` (`5_000L` ms) when `autoStartNextFocus` is on.
+  - **Open-ended Focus (`STOPWATCH`) timed break**: Natural break completion resumes the **same** count-up Focus session (`RUNNING`, preserving exact `accumulatedElapsedMs` with zero break minutes added) when `autoStartNextFocus` is on within live grace; otherwise returns to `PAUSED` Focus without fabricating missed study time.
+  - **Custom Countdown (`CUSTOM_COUNTDOWN`)**: Natural completion persists the completed draft and, when `autoStartBreak` is on, starts the configured `SHORT_BREAK` (bounded catch-up on small overrun; `IDLE` with zero fabrication if the break already elapsed). When that `SHORT_BREAK` completes naturally within live grace and `autoStartNextFocus` is on, the engine transfers to running open-ended `STOPWATCH` Focus starting at `0` (or lands in `IDLE` `STOPWATCH` on delayed recovery, or `IDLE` `CUSTOM_COUNTDOWN` when `autoStartNextFocus` is off).
 - **Initial preference defaults**: `autoStartBreak = false`, `autoStartNextFocus = false`.
 - **Bounded catch-up on delayed recovery** (protects against fabricating historic sessions when `autoStartBreak` and/or `autoStartNextFocus` are enabled and recovery runs long after the deadline):
   1. When an overdue `FOCUS` segment completes at `focusEndedWallMs`:

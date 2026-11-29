@@ -103,7 +103,10 @@ class TimerEngine(
             currentOverride?.takeIf { it.mode == state.mode }
         }
 
-        val effectivePolicy = activeOverride?.config?.toPolicy() ?: savedPolicy
+        val effectivePolicy = activeOverride?.config?.toPolicy()?.copy(
+            autoStartBreak = savedPolicy.autoStartBreak,
+            autoStartNextFocus = savedPolicy.autoStartNextFocus,
+        ) ?: savedPolicy
         val preserveArmedCountdownForNext = activeOverride != null &&
             activeOverride.mode == TimerMode.CUSTOM_COUNTDOWN &&
             activeOverride.stage == OneSessionStage.ARMED &&
@@ -172,8 +175,7 @@ class TimerEngine(
                     activeOverride
                 }
                 else -> {
-                    val countdownCompleted = prevState.status == TimerStatus.RUNNING &&
-                        nextState.status == TimerStatus.IDLE &&
+                    val countdownCompleted = prevState.phase == TimerPhase.CUSTOM_COUNTDOWN &&
                         effects.any { it is EngineEffect.PersistDraft }
                     if (countdownCompleted && activeOverride.stage == OneSessionStage.FOCUS_RUNNING) {
                         null
@@ -440,7 +442,11 @@ class TimerEngine(
         state: ActiveTimerState,
         policy: TimerPolicy,
     ): EngineResult {
-        val targetPhase = if (state.mode == TimerMode.STOPWATCH) TimerPhase.STOPWATCH else state.phase
+        val targetPhase = when (state.mode) {
+            TimerMode.STOPWATCH -> TimerPhase.STOPWATCH
+            TimerMode.CUSTOM_COUNTDOWN -> TimerPhase.CUSTOM_COUNTDOWN
+            TimerMode.POMODORO -> state.phase
+        }
         val planned = policy.durationFor(targetPhase)
         val resetState = state.copy(
             phase = targetPhase,
@@ -594,6 +600,46 @@ class TimerEngine(
                 recoveryNotice = RecoveryNotice.NONE,
             )
             return EngineResult(restoredFocus, listOf(EngineEffect.CancelAlarm))
+        }
+
+        // Countdown-triggered short break: skipping returns cleanly to IDLE Countdown (or starts Focus if auto-next is on).
+        if (state.mode == TimerMode.CUSTOM_COUNTDOWN && (state.phase == TimerPhase.SHORT_BREAK || state.phase == TimerPhase.LONG_BREAK)) {
+            return if (policy.autoStartNextFocus) {
+                val baseFocus = state.copy(
+                    mode = TimerMode.STOPWATCH,
+                    phase = TimerPhase.STOPWATCH,
+                    status = TimerStatus.IDLE,
+                    segmentId = null,
+                    generation = state.generation + 1L,
+                    plannedDurationMs = 0L,
+                    remainingAtAnchorMs = 0L,
+                    accumulatedElapsedMs = 0L,
+                    anchorElapsedRealtimeMs = 0L,
+                    anchorWallClockMs = 0L,
+                    anchorBootCount = null,
+                    startedWallClockMs = null,
+                    completedFocusCountInCycle = 0,
+                    recoveryNotice = RecoveryNotice.NONE,
+                )
+                handleStart(baseFocus, sample, policy)
+            } else {
+                val nextPlanned = policy.durationFor(TimerPhase.CUSTOM_COUNTDOWN)
+                val idleCountdown = state.copy(
+                    phase = TimerPhase.CUSTOM_COUNTDOWN,
+                    status = TimerStatus.IDLE,
+                    segmentId = null,
+                    generation = state.generation + 1L,
+                    plannedDurationMs = nextPlanned,
+                    remainingAtAnchorMs = nextPlanned,
+                    accumulatedElapsedMs = 0L,
+                    anchorElapsedRealtimeMs = 0L,
+                    anchorWallClockMs = 0L,
+                    anchorBootCount = null,
+                    startedWallClockMs = null,
+                    recoveryNotice = RecoveryNotice.NONE,
+                )
+                EngineResult(idleCountdown, listOf(EngineEffect.CancelAlarm))
+            }
         }
 
         // Break-only skip contract: skipping is only valid for Pomodoro break phases (idle, running, or paused).
@@ -863,29 +909,101 @@ class TimerEngine(
                         createdAtWallMs = sample.wallClockMs,
                     )
                 )
-                effects += EngineEffect.CancelAlarm
-                effects += EngineEffect.ShowCompletionNotification(
-                    completedPhase = TimerPhase.CUSTOM_COUNTDOWN,
-                    nextPhase = null,
-                    completionId = completionId,
-                )
-                val nextPlanned = postSessionFallbackPolicy.durationFor(TimerPhase.CUSTOM_COUNTDOWN)
-                return EngineResult(
-                    state = state.copy(
-                        status = TimerStatus.IDLE,
-                        segmentId = null,
-                        generation = state.generation + 1L,
-                        plannedDurationMs = nextPlanned,
-                        remainingAtAnchorMs = nextPlanned,
-                        accumulatedElapsedMs = 0L,
-                        anchorElapsedRealtimeMs = 0L,
-                        anchorWallClockMs = 0L,
-                        anchorBootCount = null,
-                        startedWallClockMs = null,
-                        recoveryNotice = RecoveryNotice.NONE,
-                    ),
-                    effects = effects,
-                )
+                if (!policy.autoStartBreak) {
+                    effects += EngineEffect.CancelAlarm
+                    effects += EngineEffect.ShowCompletionNotification(
+                        completedPhase = TimerPhase.CUSTOM_COUNTDOWN,
+                        nextPhase = null,
+                        completionId = completionId,
+                    )
+                    val nextPlanned = postSessionFallbackPolicy.durationFor(TimerPhase.CUSTOM_COUNTDOWN)
+                    return EngineResult(
+                        state = state.copy(
+                            status = TimerStatus.IDLE,
+                            segmentId = null,
+                            generation = state.generation + 1L,
+                            plannedDurationMs = nextPlanned,
+                            remainingAtAnchorMs = nextPlanned,
+                            accumulatedElapsedMs = 0L,
+                            anchorElapsedRealtimeMs = 0L,
+                            anchorWallClockMs = 0L,
+                            anchorBootCount = null,
+                            startedWallClockMs = null,
+                            recoveryNotice = RecoveryNotice.NONE,
+                        ),
+                        effects = effects,
+                    )
+                }
+
+                // Auto-start configured short break after natural Countdown completion (bounded catch-up, zero fabrication).
+                val shortBreakDuration = postSessionFallbackPolicy.durationFor(TimerPhase.SHORT_BREAK)
+                if (overrunMs < shortBreakDuration) {
+                    val remainingBreakMs = (shortBreakDuration - overrunMs).coerceAtLeast(1L)
+                    val breakSegmentId = idGenerator()
+                    val breakGen = state.generation + 1L
+                    effects += EngineEffect.ScheduleAlarm(
+                        triggerAtElapsedMs = sample.elapsedRealtimeMs + remainingBreakMs,
+                        segmentId = breakSegmentId,
+                        generation = breakGen,
+                    )
+                    effects += EngineEffect.ShowCompletionNotification(
+                        completedPhase = TimerPhase.CUSTOM_COUNTDOWN,
+                        nextPhase = TimerPhase.SHORT_BREAK,
+                        completionId = completionId,
+                    )
+                    return EngineResult(
+                        state = state.copy(
+                            mode = TimerMode.CUSTOM_COUNTDOWN,
+                            phase = TimerPhase.SHORT_BREAK,
+                            status = TimerStatus.RUNNING,
+                            segmentId = breakSegmentId,
+                            generation = breakGen,
+                            plannedDurationMs = shortBreakDuration,
+                            remainingAtAnchorMs = remainingBreakMs,
+                            accumulatedElapsedMs = overrunMs,
+                            anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
+                            anchorWallClockMs = sample.wallClockMs,
+                            anchorBootCount = sample.bootCount,
+                            startedWallClockMs = orderedEndedAt,
+                            recoveryNotice = RecoveryNotice.NONE,
+                        ),
+                        effects = effects,
+                    )
+                } else {
+                    // Break window also elapsed during delayed recovery: NEVER fabricate a running Focus session.
+                    effects += EngineEffect.CancelAlarm
+                    val targetMode = if (postSessionFallbackPolicy.autoStartNextFocus) {
+                        TimerMode.STOPWATCH
+                    } else {
+                        TimerMode.CUSTOM_COUNTDOWN
+                    }
+                    val targetPhase = ActiveTimerState.defaultPhaseFor(targetMode)
+                    val nextPlanned = postSessionFallbackPolicy.durationFor(targetPhase)
+                    effects += EngineEffect.ShowCompletionNotification(
+                        completedPhase = TimerPhase.CUSTOM_COUNTDOWN,
+                        nextPhase = targetPhase,
+                        completionId = completionId,
+                    )
+                    return EngineResult(
+                        state = state.copy(
+                            mode = targetMode,
+                            phase = targetPhase,
+                            status = TimerStatus.IDLE,
+                            segmentId = null,
+                            generation = state.generation + 1L,
+                            plannedDurationMs = nextPlanned,
+                            remainingAtAnchorMs = nextPlanned,
+                            accumulatedElapsedMs = 0L,
+                            anchorElapsedRealtimeMs = 0L,
+                            anchorWallClockMs = 0L,
+                            anchorBootCount = null,
+                            startedWallClockMs = null,
+                            completedFocusCountInCycle = 0,
+                            recoveryNotice = RecoveryNotice.NONE,
+                        ),
+                        effects = effects,
+                    )
+                }
             }
 
             TimerPhase.FOCUS -> {
@@ -1011,6 +1129,8 @@ class TimerEngine(
 
             TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> {
                 if (state.mode == TimerMode.STOPWATCH) {
+                    val canAutoResumeFocus = postSessionFallbackPolicy.autoStartNextFocus &&
+                        overrunMs <= postSessionFallbackPolicy.autoStartLiveGraceMs
                     effects += EngineEffect.CancelAlarm
                     effects += EngineEffect.ShowCompletionNotification(
                         completedPhase = state.phase,
@@ -1020,12 +1140,12 @@ class TimerEngine(
                     return EngineResult(
                         state = state.copy(
                             phase = TimerPhase.STOPWATCH,
-                            status = TimerStatus.PAUSED,
-                            segmentId = null,
+                            status = if (canAutoResumeFocus) TimerStatus.RUNNING else TimerStatus.PAUSED,
+                            segmentId = if (canAutoResumeFocus) idGenerator() else null,
                             generation = state.generation + 1L,
                             plannedDurationMs = 0L,
                             remainingAtAnchorMs = 0L,
-                            // Preserve exact accumulatedElapsedMs and startedWallClockMs (study time only).
+                            // Preserve exact accumulatedElapsedMs and startedWallClockMs (study time only, zero fabricated overrun).
                             anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
                             anchorWallClockMs = sample.wallClockMs,
                             anchorBootCount = sample.bootCount,
@@ -1033,6 +1153,92 @@ class TimerEngine(
                         ),
                         effects = effects,
                     )
+                }
+                if (state.mode == TimerMode.CUSTOM_COUNTDOWN) {
+                    effects += EngineEffect.CancelAlarm
+                    val canTransferToRunningFocus = postSessionFallbackPolicy.autoStartNextFocus &&
+                        overrunMs <= postSessionFallbackPolicy.autoStartLiveGraceMs
+                    return when {
+                        canTransferToRunningFocus -> {
+                            effects += EngineEffect.ShowCompletionNotification(
+                                completedPhase = state.phase,
+                                nextPhase = TimerPhase.STOPWATCH,
+                                completionId = completionId,
+                            )
+                            EngineResult(
+                                state = state.copy(
+                                    mode = TimerMode.STOPWATCH,
+                                    phase = TimerPhase.STOPWATCH,
+                                    status = TimerStatus.RUNNING,
+                                    segmentId = idGenerator(),
+                                    generation = state.generation + 1L,
+                                    plannedDurationMs = 0L,
+                                    remainingAtAnchorMs = 0L,
+                                    accumulatedElapsedMs = 0L,
+                                    anchorElapsedRealtimeMs = sample.elapsedRealtimeMs,
+                                    anchorWallClockMs = sample.wallClockMs,
+                                    anchorBootCount = sample.bootCount,
+                                    startedWallClockMs = sample.wallClockMs,
+                                    completedFocusCountInCycle = 0,
+                                    recoveryNotice = RecoveryNotice.NONE,
+                                ),
+                                effects = effects,
+                            )
+                        }
+                        postSessionFallbackPolicy.autoStartNextFocus -> {
+                            // Delayed recovery past live grace: land cleanly in IDLE Focus, never fabricate elapsed time.
+                            effects += EngineEffect.ShowCompletionNotification(
+                                completedPhase = state.phase,
+                                nextPhase = TimerPhase.STOPWATCH,
+                                completionId = completionId,
+                            )
+                            EngineResult(
+                                state = state.copy(
+                                    mode = TimerMode.STOPWATCH,
+                                    phase = TimerPhase.STOPWATCH,
+                                    status = TimerStatus.IDLE,
+                                    segmentId = null,
+                                    generation = state.generation + 1L,
+                                    plannedDurationMs = 0L,
+                                    remainingAtAnchorMs = 0L,
+                                    accumulatedElapsedMs = 0L,
+                                    anchorElapsedRealtimeMs = 0L,
+                                    anchorWallClockMs = 0L,
+                                    anchorBootCount = null,
+                                    startedWallClockMs = null,
+                                    completedFocusCountInCycle = 0,
+                                    recoveryNotice = RecoveryNotice.NONE,
+                                ),
+                                effects = effects,
+                            )
+                        }
+                        else -> {
+                            val nextCountdownPlanned = postSessionFallbackPolicy.durationFor(TimerPhase.CUSTOM_COUNTDOWN)
+                            effects += EngineEffect.ShowCompletionNotification(
+                                completedPhase = state.phase,
+                                nextPhase = TimerPhase.CUSTOM_COUNTDOWN,
+                                completionId = completionId,
+                            )
+                            EngineResult(
+                                state = state.copy(
+                                    mode = TimerMode.CUSTOM_COUNTDOWN,
+                                    phase = TimerPhase.CUSTOM_COUNTDOWN,
+                                    status = TimerStatus.IDLE,
+                                    segmentId = null,
+                                    generation = state.generation + 1L,
+                                    plannedDurationMs = nextCountdownPlanned,
+                                    remainingAtAnchorMs = nextCountdownPlanned,
+                                    accumulatedElapsedMs = 0L,
+                                    anchorElapsedRealtimeMs = 0L,
+                                    anchorWallClockMs = 0L,
+                                    anchorBootCount = null,
+                                    startedWallClockMs = null,
+                                    recoveryNotice = RecoveryNotice.NONE,
+                                ),
+                                effects = effects,
+                            )
+                        }
+                    }
                 }
                 val nextCycleCount = if (state.phase == TimerPhase.LONG_BREAK) {
                     0

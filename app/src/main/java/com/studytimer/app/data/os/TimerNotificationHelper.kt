@@ -19,10 +19,12 @@ import com.studytimer.app.R
 import com.studytimer.app.domain.model.AlertChannelResolver
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.CompletionSound
+import com.studytimer.app.domain.model.NotificationChannelSpec
 import com.studytimer.app.domain.model.TimerPhase
 
 interface TimerNotifier {
     fun ensureChannels(settings: AlertSettings = AlertSettings())
+    fun deleteObsoleteCustomChannels(revision: Long) {}
     fun showCompletionNotification(
         completedPhase: TimerPhase,
         nextPhase: TimerPhase?,
@@ -35,7 +37,11 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
 
     override fun ensureChannels(settings: AlertSettings) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val spec = AlertChannelResolver.resolve(settings)
+        val (spec, soundUri) = resolveVerifiedChannelAndSound(settings)
+
+        if (spec.sound == CompletionSound.CUSTOM && soundUri != null) {
+            CustomSoundStorage.grantSystemReadPermission(context, soundUri)
+        }
 
         // Never delete or recreate an existing channel so user/system overrides stay intact.
         if (manager.getNotificationChannel(spec.channelId) != null) return
@@ -56,7 +62,6 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
             if (spec.vibrationEnabled) {
                 vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
             }
-            val soundUri = resolveSoundUri(spec.sound)
             if (soundUri == null) {
                 setSound(null, null)
             } else {
@@ -64,6 +69,14 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
             }
         }
         manager.createNotificationChannel(channel)
+    }
+
+    override fun deleteObsoleteCustomChannels(revision: Long) {
+        if (revision <= 0L) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        // Delete ONLY obsolete custom sound channels; built-in channels are never deleted.
+        runCatching { manager.deleteNotificationChannel(AlertChannelResolver.customChannelId(revision, true)) }
+        runCatching { manager.deleteNotificationChannel(AlertChannelResolver.customChannelId(revision, false)) }
     }
 
     override fun showCompletionNotification(
@@ -81,7 +94,11 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         }
 
         ensureChannels(alertSettings)
-        val spec = AlertChannelResolver.resolve(alertSettings)
+        val (spec, soundUri) = resolveVerifiedChannelAndSound(alertSettings)
+        if (spec.sound == CompletionSound.CUSTOM && soundUri != null) {
+            // Re-affirm SystemUI read permission on each notification across reboots/process restarts.
+            CustomSoundStorage.grantSystemReadPermission(context, soundUri)
+        }
 
         val title = when (completedPhase) {
             TimerPhase.FOCUS -> "Focus session complete"
@@ -92,13 +109,15 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         }
         val body = when {
             completedPhase == TimerPhase.FOCUS && nextPhase == TimerPhase.LONG_BREAK ->
-                "Ready to save your session and start a long break."
+                "Ready to save your session and take a long break."
             completedPhase == TimerPhase.FOCUS && nextPhase == TimerPhase.SHORT_BREAK ->
                 "Ready to save your session and take a short break."
+            completedPhase == TimerPhase.CUSTOM_COUNTDOWN && nextPhase == TimerPhase.SHORT_BREAK ->
+                "Countdown complete — short break started."
             completedPhase == TimerPhase.CUSTOM_COUNTDOWN ->
                 "Open Zaman to save or discard your session."
             nextPhase == TimerPhase.STOPWATCH ->
-                "Break complete — ready to resume Focus."
+                "Break complete — Focus ready."
             else -> "Ready for your next focus session."
         }
 
@@ -135,11 +154,27 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         }
     }
 
-    private fun resolveSoundUri(sound: CompletionSound): Uri? = when (sound) {
+    private fun resolveVerifiedChannelAndSound(settings: AlertSettings): Pair<NotificationChannelSpec, Uri?> {
+        val candidate = AlertChannelResolver.resolve(settings)
+        if (candidate.sound == CompletionSound.CUSTOM) {
+            val customUri = CustomSoundStorage.contentUriFor(context, candidate.customSoundFileName)
+            if (customUri != null) {
+                return candidate to customUri
+            }
+            // If imported file is missing at runtime, fall back gracefully so visual notifications still post.
+            val fallbackSpec = AlertChannelResolver.resolve(
+                settings.copy(completionSound = CompletionSound.SYSTEM_DEFAULT)
+            )
+            return fallbackSpec to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
+        return candidate to resolveBuiltInSoundUri(candidate.sound)
+    }
+
+    private fun resolveBuiltInSoundUri(sound: CompletionSound): Uri? = when (sound) {
         CompletionSound.SYSTEM_DEFAULT ->
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         CompletionSound.GENTLE_CHIME, CompletionSound.SOFT_BELL ->
             AlertChannelResolver.bundledSoundUriString(context.packageName, sound)?.let(Uri::parse)
-        CompletionSound.SILENT -> null
+        CompletionSound.CUSTOM, CompletionSound.SILENT -> null
     }
 }
