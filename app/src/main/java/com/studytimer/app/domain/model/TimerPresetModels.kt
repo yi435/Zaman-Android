@@ -2,7 +2,7 @@ package com.studytimer.app.domain.model
 
 /**
  * Editable timer timing and transition configuration shared by Base Settings, named presets,
- * and optional in-memory one-session overrides.
+ * and bounded one-session overrides.
  */
 data class TimerConfig(
     val focusMinutes: Int = 25,
@@ -37,24 +37,71 @@ data class TimerPreset(
     val config: TimerConfig,
 )
 
+enum class OneSessionStage {
+    /** Armed while IDLE or queued ahead of the next segment; not started yet. */
+    ARMED,
+
+    /** The one-session Pomodoro focus or Countdown segment is currently running or paused. */
+    FOCUS_RUNNING,
+
+    /** The one-session Pomodoro focus finished; its immediate break uses the override, then clears. */
+    BREAK_QUEUED,
+}
+
+/**
+ * Mode-scoped temporary timing override that applies strictly to one Countdown session or
+ * one Pomodoro focus plus its immediate break, without mutating saved defaults or presets.
+ */
+data class OneSessionOverride(
+    val mode: TimerMode,
+    val config: TimerConfig,
+    val stage: OneSessionStage = OneSessionStage.ARMED,
+) {
+    init {
+        require(mode == TimerMode.POMODORO || mode == TimerMode.CUSTOM_COUNTDOWN) {
+            "OneSessionOverride only supports POMODORO or CUSTOM_COUNTDOWN, got $mode"
+        }
+    }
+}
+
 data class TimerPreferencesSnapshot(
     val baseConfig: TimerConfig = TimerConfig.CLASSIC_DEFAULT,
     val presets: List<TimerPreset> = emptyList(),
     val activePresetId: String? = null,
-    val oneSessionOverride: TimerConfig? = null,
+    val oneSessionOverride: OneSessionOverride? = null,
 ) {
     val activePreset: TimerPreset?
         get() = activePresetId?.let { id -> presets.firstOrNull { it.id == id } }
 
+    /** Saved persistent config (active preset or base default), ignoring any temporary override. */
+    val savedConfig: TimerConfig
+        get() = activePreset?.config ?: baseConfig
+
+    val savedPolicy: TimerPolicy
+        get() = savedConfig.toPolicy()
+
     val hasOneSessionOverride: Boolean
         get() = oneSessionOverride != null
 
+    fun hasOneSessionOverrideFor(mode: TimerMode): Boolean =
+        oneSessionOverride?.mode == mode
+
+    fun effectiveConfigFor(mode: TimerMode): TimerConfig =
+        if (oneSessionOverride != null && oneSessionOverride.mode == mode) {
+            oneSessionOverride.config
+        } else {
+            savedConfig
+        }
+
+    fun effectivePolicyFor(mode: TimerMode): TimerPolicy =
+        effectiveConfigFor(mode).toPolicy()
+
     val effectiveConfig: TimerConfig
-        get() = oneSessionOverride ?: activePreset?.config ?: baseConfig
+        get() = oneSessionOverride?.config ?: savedConfig
 
     val effectivePolicy: TimerPolicy
         get() = effectiveConfig.toPolicy()
 
-    fun withOneSessionOverride(override: TimerConfig?): TimerPreferencesSnapshot =
+    fun withOneSessionOverride(override: OneSessionOverride?): TimerPreferencesSnapshot =
         copy(oneSessionOverride = override)
 }

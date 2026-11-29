@@ -1455,7 +1455,7 @@ private fun InlinePomodoroEditorSheet(
         }
 
         val scopeExplanation = when (scope) {
-            InlineEditScope.ONE_SESSION_ONLY -> "Keeps your saved Default and presets untouched."
+            InlineEditScope.ONE_SESSION_ONLY -> "Applies to this Pomodoro focus and its immediate break, then reverts to your saved timing."
             InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default Pomodoro timing."
             InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites saved preset \"${uiState.activePresetName ?: ""}\"."
             InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
@@ -1601,7 +1601,7 @@ private fun InlineCountdownEditorSheet(
 
         Text(
             text = if (scope == InlineEditScope.ONE_SESSION_ONLY) {
-                "Reverts automatically after this countdown without changing your saved default."
+                "Applies to this countdown only, then reverts to your saved default."
             } else {
                 "Updates your app-wide default countdown duration."
             },

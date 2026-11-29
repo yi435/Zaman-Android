@@ -4,6 +4,8 @@ import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.ClockSample
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.CompletionStatus
+import com.studytimer.app.domain.model.OneSessionOverride
+import com.studytimer.app.domain.model.OneSessionStage
 import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
@@ -50,6 +52,12 @@ data class EngineResult(
     val effects: List<EngineEffect>,
 )
 
+data class SessionEngineResult(
+    val state: ActiveTimerState,
+    val effects: List<EngineEffect>,
+    val nextOverride: OneSessionOverride?,
+)
+
 data class TimerDisplayState(
     val mode: TimerMode,
     val phase: TimerPhase,
@@ -68,23 +76,174 @@ data class TimerDisplayState(
 class TimerEngine(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
+    /**
+     * Pure coordinator combining [reduce] with the bounded lifecycle of a mode-scoped
+     * [OneSessionOverride]:
+     * - Countdown override: applies to one Countdown run, then clears on completion, finish early,
+     *   reset, or mode switch.
+     * - Pomodoro override: applies to one Focus block plus its immediate break (if reached), then
+     *   clears so the next Focus (including `autoStartNextFocus`) uses [savedPolicy]. Also clears
+     *   on finish early, skip break, reset, stop cycle, or mode switch.
+     * - Never mutates an already running or paused segment.
+     */
+    fun reduceWithSessionOverride(
+        state: ActiveTimerState,
+        command: TimerCommand,
+        sample: ClockSample,
+        savedPolicy: TimerPolicy,
+        currentOverride: OneSessionOverride?,
+    ): SessionEngineResult {
+        val switchingModeWhileIdle = command is TimerCommand.SelectMode &&
+            state.status == TimerStatus.IDLE &&
+            command.mode != state.mode
+        val activeOverride = if (switchingModeWhileIdle) {
+            null
+        } else {
+            currentOverride?.takeIf { it.mode == state.mode }
+        }
+
+        val effectivePolicy = activeOverride?.config?.toPolicy() ?: savedPolicy
+        val preserveArmedCountdownForNext = activeOverride != null &&
+            activeOverride.mode == TimerMode.CUSTOM_COUNTDOWN &&
+            activeOverride.stage == OneSessionStage.ARMED &&
+            state.status != TimerStatus.IDLE
+
+        val postSessionPolicy = if (activeOverride != null && !preserveArmedCountdownForNext) {
+            savedPolicy
+        } else {
+            effectivePolicy
+        }
+
+        val engineResult = reduce(
+            state = state,
+            command = command,
+            sample = sample,
+            policy = effectivePolicy,
+            postSessionFallbackPolicy = postSessionPolicy,
+        )
+
+        val nextOverride = resolveNextOverride(
+            prevState = state,
+            nextState = engineResult.state,
+            effects = engineResult.effects,
+            command = command,
+            currentOverride = currentOverride,
+            activeOverride = activeOverride,
+        )
+
+        return SessionEngineResult(
+            state = engineResult.state,
+            effects = engineResult.effects,
+            nextOverride = nextOverride,
+        )
+    }
+
+    private fun resolveNextOverride(
+        prevState: ActiveTimerState,
+        nextState: ActiveTimerState,
+        effects: List<EngineEffect>,
+        command: TimerCommand,
+        currentOverride: OneSessionOverride?,
+        activeOverride: OneSessionOverride?,
+    ): OneSessionOverride? {
+        if (currentOverride == null) return null
+        if (command is TimerCommand.StopCycle) return null
+        if (command is TimerCommand.SelectMode) {
+            return if (prevState.status == TimerStatus.IDLE && command.mode != prevState.mode) {
+                null
+            } else {
+                currentOverride
+            }
+        }
+        // Any override targeting another mode cannot apply and is cleared cleanly.
+        if (activeOverride == null || activeOverride.mode != nextState.mode) {
+            return null
+        }
+
+        return when (activeOverride.mode) {
+            TimerMode.CUSTOM_COUNTDOWN -> when (command) {
+                TimerCommand.Reset -> null
+                TimerCommand.FinishEarly -> null
+                TimerCommand.Start -> if (prevState.status == TimerStatus.IDLE && nextState.status == TimerStatus.RUNNING) {
+                    activeOverride.copy(stage = OneSessionStage.FOCUS_RUNNING)
+                } else {
+                    activeOverride
+                }
+                else -> {
+                    val countdownCompleted = prevState.status == TimerStatus.RUNNING &&
+                        nextState.status == TimerStatus.IDLE &&
+                        effects.any { it is EngineEffect.PersistDraft }
+                    if (countdownCompleted && activeOverride.stage == OneSessionStage.FOCUS_RUNNING) {
+                        null
+                    } else {
+                        activeOverride
+                    }
+                }
+            }
+
+            TimerMode.POMODORO -> when (command) {
+                TimerCommand.Reset -> null
+                TimerCommand.FinishEarly -> if (prevState.phase == TimerPhase.FOCUS) {
+                    null
+                } else if (prevState.phase == TimerPhase.SHORT_BREAK || prevState.phase == TimerPhase.LONG_BREAK) {
+                    // Finishing a break early delegates to SkipPhase -> reverts to saved policy.
+                    null
+                } else {
+                    activeOverride
+                }
+                TimerCommand.SkipPhase -> if (prevState.phase == TimerPhase.SHORT_BREAK || prevState.phase == TimerPhase.LONG_BREAK) {
+                    null
+                } else {
+                    activeOverride
+                }
+                TimerCommand.Start -> if (prevState.status == TimerStatus.IDLE && nextState.status == TimerStatus.RUNNING) {
+                    when (prevState.phase) {
+                        TimerPhase.FOCUS -> activeOverride.copy(stage = OneSessionStage.FOCUS_RUNNING)
+                        TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> activeOverride.copy(stage = OneSessionStage.BREAK_QUEUED)
+                        else -> activeOverride
+                    }
+                } else {
+                    activeOverride
+                }
+                else -> {
+                    val focusCompleted = prevState.phase == TimerPhase.FOCUS &&
+                        effects.any { it is EngineEffect.PersistDraft }
+                    val breakCompleted = (prevState.phase == TimerPhase.SHORT_BREAK || prevState.phase == TimerPhase.LONG_BREAK) &&
+                        nextState.phase == TimerPhase.FOCUS
+                    when {
+                        breakCompleted -> null
+                        focusCompleted && (nextState.phase == TimerPhase.SHORT_BREAK || nextState.phase == TimerPhase.LONG_BREAK) ->
+                            activeOverride.copy(stage = OneSessionStage.BREAK_QUEUED)
+                        focusCompleted && nextState.phase == TimerPhase.FOCUS ->
+                            // Delayed overrun past an auto-started break consumed both focus and its break.
+                            null
+                        else -> activeOverride
+                    }
+                }
+            }
+
+            TimerMode.STOPWATCH -> null
+        }
+    }
+
     fun reduce(
         state: ActiveTimerState,
         command: TimerCommand,
         sample: ClockSample,
         policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
     ): EngineResult = when (command) {
         TimerCommand.Start -> handleStart(state, sample, policy)
-        TimerCommand.Pause -> handlePause(state, sample, policy)
-        TimerCommand.Resume -> handleResume(state, sample, policy)
-        TimerCommand.Reset -> handleReset(state, policy)
-        TimerCommand.FinishEarly -> handleFinishEarly(state, sample, policy)
-        TimerCommand.SkipPhase -> handleSkipPhase(state, sample, policy)
-        TimerCommand.StopCycle -> handleStopCycle(state, policy)
-        is TimerCommand.SelectMode -> handleSelectMode(state, command.mode, policy)
+        TimerCommand.Pause -> handlePause(state, sample, policy, postSessionFallbackPolicy)
+        TimerCommand.Resume -> handleResume(state, sample, policy, postSessionFallbackPolicy)
+        TimerCommand.Reset -> handleReset(state, postSessionFallbackPolicy)
+        TimerCommand.FinishEarly -> handleFinishEarly(state, sample, policy, postSessionFallbackPolicy)
+        TimerCommand.SkipPhase -> handleSkipPhase(state, sample, postSessionFallbackPolicy)
+        TimerCommand.StopCycle -> handleStopCycle(state, postSessionFallbackPolicy)
+        is TimerCommand.SelectMode -> handleSelectMode(state, command.mode, postSessionFallbackPolicy)
         is TimerCommand.ApplyPolicyToIdle -> handleApplyPolicyToIdle(state, command.policy)
-        TimerCommand.Reconcile -> handleReconcile(state, sample, policy, fromAlarm = false)
-        is TimerCommand.AlarmFired -> handleAlarmFired(state, command.segmentId, command.generation, sample, policy)
+        TimerCommand.Reconcile -> handleReconcile(state, sample, policy, fromAlarm = false, postSessionFallbackPolicy = postSessionFallbackPolicy)
+        is TimerCommand.AlarmFired -> handleAlarmFired(state, command.segmentId, command.generation, sample, policy, postSessionFallbackPolicy)
         is TimerCommand.StartOpenBreak -> handleStartOpenBreak(state, command.durationMs, sample, policy)
         TimerCommand.DismissRecoveryNotice -> EngineResult(
             state = state.copy(recoveryNotice = RecoveryNotice.NONE),
@@ -201,11 +360,12 @@ class TimerEngine(
         state: ActiveTimerState,
         sample: ClockSample,
         policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
     ): EngineResult {
         if (state.status != TimerStatus.RUNNING) return EngineResult(state, emptyList())
 
         // First reconcile in case the segment is already due or clock skew occurred.
-        val reconciled = handleReconcile(state, sample, policy, fromAlarm = false)
+        val reconciled = handleReconcile(state, sample, policy, fromAlarm = false, postSessionFallbackPolicy = postSessionFallbackPolicy)
         if (reconciled.state.status != TimerStatus.RUNNING) {
             return reconciled
         }
@@ -229,6 +389,7 @@ class TimerEngine(
         state: ActiveTimerState,
         sample: ClockSample,
         policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
     ): EngineResult {
         if (state.status != TimerStatus.PAUSED) return EngineResult(state, emptyList())
 
@@ -240,6 +401,7 @@ class TimerEngine(
                 state = state.copy(segmentId = segmentId, generation = nextGen),
                 sample = sample,
                 policy = policy,
+                postSessionFallbackPolicy = postSessionFallbackPolicy,
                 overrunMs = 0L,
                 endedAtWallMs = sample.wallClockMs,
             )
@@ -320,15 +482,16 @@ class TimerEngine(
         state: ActiveTimerState,
         sample: ClockSample,
         policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
     ): EngineResult {
         if (state.status == TimerStatus.IDLE) return EngineResult(state, emptyList())
         if (state.phase == TimerPhase.SHORT_BREAK || state.phase == TimerPhase.LONG_BREAK) {
             // Breaks do not create study drafts; finishing a break early behaves like skipping it.
-            return handleSkipPhase(state, sample, policy)
+            return handleSkipPhase(state, sample, postSessionFallbackPolicy)
         }
 
         val current = if (state.status == TimerStatus.RUNNING) {
-            val reconciled = handleReconcile(state, sample, policy, fromAlarm = false)
+            val reconciled = handleReconcile(state, sample, policy, fromAlarm = false, postSessionFallbackPolicy = postSessionFallbackPolicy)
             if (reconciled.state.status != TimerStatus.RUNNING) {
                 // Natural completion already happened (or skew-paused).
                 if (reconciled.effects.any { it is EngineEffect.PersistDraft }) {
@@ -378,7 +541,7 @@ class TimerEngine(
         }
 
         // Finish Early does NOT increment completedFocusCountInCycle.
-        val planned = policy.durationFor(current.phase)
+        val planned = postSessionFallbackPolicy.durationFor(current.phase)
         val idleState = current.copy(
             status = TimerStatus.IDLE,
             segmentId = null,
@@ -552,13 +715,14 @@ class TimerEngine(
         generation: Long,
         sample: ClockSample,
         policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
     ): EngineResult {
         // Guard against stale or duplicate alarms racing pause/resume/reset/completion.
         if (state.status != TimerStatus.RUNNING) return EngineResult(state, emptyList())
         if (state.segmentId != segmentId || state.generation != generation) {
             return EngineResult(state, emptyList())
         }
-        return handleReconcile(state, sample, policy, fromAlarm = true)
+        return handleReconcile(state, sample, policy, fromAlarm = true, postSessionFallbackPolicy = postSessionFallbackPolicy)
     }
 
     private fun handleReconcile(
@@ -566,6 +730,7 @@ class TimerEngine(
         sample: ClockSample,
         policy: TimerPolicy,
         fromAlarm: Boolean,
+        postSessionFallbackPolicy: TimerPolicy = policy,
     ): EngineResult {
         if (state.status != TimerStatus.RUNNING) {
             return EngineResult(state, emptyList())
@@ -643,6 +808,7 @@ class TimerEngine(
                     state = state,
                     sample = sample,
                     policy = policy,
+                    postSessionFallbackPolicy = postSessionFallbackPolicy,
                     overrunMs = overrunMs,
                     endedAtWallMs = endedAtWallMs,
                 )
@@ -654,6 +820,7 @@ class TimerEngine(
         state: ActiveTimerState,
         sample: ClockSample,
         policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
         overrunMs: Long,
         endedAtWallMs: Long,
     ): EngineResult {
@@ -686,7 +853,7 @@ class TimerEngine(
                     nextPhase = null,
                     completionId = completionId,
                 )
-                val nextPlanned = policy.durationFor(TimerPhase.CUSTOM_COUNTDOWN)
+                val nextPlanned = postSessionFallbackPolicy.durationFor(TimerPhase.CUSTOM_COUNTDOWN)
                 return EngineResult(
                     state = state.copy(
                         status = TimerStatus.IDLE,
@@ -798,7 +965,7 @@ class TimerEngine(
                     // Break window also fully elapsed during delayed recovery.
                     // Stop cleanly in IDLE on next FOCUS; NEVER fabricate a historic focus session.
                     val resetCycle = if (nextBreakPhase == TimerPhase.LONG_BREAK) 0 else newCompletedCount
-                    val nextFocusDuration = policy.durationFor(TimerPhase.FOCUS)
+                    val nextFocusDuration = postSessionFallbackPolicy.durationFor(TimerPhase.FOCUS)
                     effects += EngineEffect.CancelAlarm
                     effects += EngineEffect.ShowCompletionNotification(
                         completedPhase = TimerPhase.FOCUS,
@@ -856,8 +1023,8 @@ class TimerEngine(
                 } else {
                     state.completedFocusCountInCycle
                 }
-                val nextFocusDuration = policy.durationFor(TimerPhase.FOCUS)
-                val canAutoStartFocus = policy.autoStartNextFocus && overrunMs <= policy.autoStartLiveGraceMs
+                val nextFocusDuration = postSessionFallbackPolicy.durationFor(TimerPhase.FOCUS)
+                val canAutoStartFocus = postSessionFallbackPolicy.autoStartNextFocus && overrunMs <= postSessionFallbackPolicy.autoStartLiveGraceMs
 
                 if (canAutoStartFocus) {
                     val focusSegmentId = idGenerator()

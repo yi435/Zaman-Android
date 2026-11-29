@@ -17,6 +17,8 @@ import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerPolicy
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
 import com.studytimer.app.domain.model.TimerPreset
+import com.studytimer.app.domain.model.OneSessionOverride
+import com.studytimer.app.domain.validation.OneSessionOverrideCodec
 import com.studytimer.app.domain.validation.TimerPresetCodec
 import com.studytimer.app.domain.validation.TimerPresetValidator
 import kotlinx.coroutines.flow.Flow
@@ -62,10 +64,12 @@ class UserPreferencesRepository(
         val presets = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
         val rawActiveId = prefs[KEY_ACTIVE_PRESET_ID]?.takeIf { it.isNotBlank() }
         val resolvedActiveId = rawActiveId?.takeIf { id -> presets.any { it.id == id } }
+        val oneSessionOverride = OneSessionOverrideCodec.decode(prefs[KEY_ONE_SESSION_OVERRIDE])
         TimerPreferencesSnapshot(
             baseConfig = baseConfig,
             presets = presets,
             activePresetId = resolvedActiveId,
+            oneSessionOverride = oneSessionOverride,
         )
     }
 
@@ -229,6 +233,16 @@ class UserPreferencesRepository(
         return removed
     }
 
+    suspend fun setOneSessionOverride(override: OneSessionOverride?) {
+        dataStore.edit { prefs ->
+            if (override == null) {
+                prefs.remove(KEY_ONE_SESSION_OVERRIDE)
+            } else {
+                prefs[KEY_ONE_SESSION_OVERRIDE] = OneSessionOverrideCodec.encode(override)
+            }
+        }
+    }
+
     suspend fun setLastSelectedSubjectId(subjectId: String?) {
         dataStore.edit { prefs ->
             val cleaned = subjectId?.takeIf { it.isNotBlank() }
@@ -293,5 +307,8 @@ class UserPreferencesRepository(
         // Additive Slice 3C completion alert keys
         private val KEY_COMPLETION_SOUND = stringPreferencesKey("completion_sound")
         private val KEY_COMPLETION_VIBRATION = booleanPreferencesKey("completion_vibration_enabled")
+
+        // Additive Reading Room bounded one-session override key
+        private val KEY_ONE_SESSION_OVERRIDE = stringPreferencesKey("one_session_override_v1")
     }
 }

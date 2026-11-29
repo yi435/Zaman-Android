@@ -3,6 +3,9 @@ package com.studytimer.app.domain.timer
 import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.ClockSample
 import com.studytimer.app.domain.model.CompletionStatus
+import com.studytimer.app.domain.model.OneSessionOverride
+import com.studytimer.app.domain.model.OneSessionStage
+import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
@@ -783,5 +786,236 @@ class TimerEngineTest {
         assertEquals(TimerPhase.STOPWATCH, breakCompleted.state.phase)
         assertEquals(TimerStatus.PAUSED, breakCompleted.state.status)
         assertEquals(12L * 60_000L, breakCompleted.state.accumulatedElapsedMs)
+    }
+
+    @Test
+    fun pomodoroOneSessionOverrideAppliesToFocusAndImmediateBreakThenRevertsEvenWithAutoStart() {
+        val savedAutoPolicy = defaultPolicy.copy(
+            focusDurationMs = 25L * 60_000L,
+            shortBreakDurationMs = 5L * 60_000L,
+            longBreakDurationMs = 15L * 60_000L,
+            autoStartBreak = true,
+            autoStartNextFocus = true,
+        )
+        val oneSession = OneSessionOverride(
+            mode = TimerMode.POMODORO,
+            stage = OneSessionStage.ARMED,
+            config = TimerConfig(
+                focusMinutes = 50,
+                shortBreakMinutes = 10,
+                longBreakMinutes = 20,
+                longBreakInterval = 4,
+                autoStartBreak = true,
+                autoStartNextFocus = true,
+            ),
+        )
+
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 1)
+        val idle = ActiveTimerState.initial(TimerMode.POMODORO, savedAutoPolicy)
+
+        // 1. Start one-session Pomodoro -> runs 50m Focus, stage becomes FOCUS_RUNNING
+        val started = engine.reduceWithSessionOverride(idle, TimerCommand.Start, t0, savedAutoPolicy, oneSession)
+        assertEquals(50L * 60_000L, started.state.plannedDurationMs)
+        assertEquals(OneSessionStage.FOCUS_RUNNING, started.nextOverride?.stage)
+
+        // 2. Simulate process death recovery: persisted override is reloaded when 50m alarm fires.
+        // Immediate break MUST use override 10m (not saved 5m!), stage advances to BREAK_QUEUED.
+        val tFocusDone = ClockSample(t0.elapsedRealtimeMs + 50L * 60_000L, t0.wallClockMs + 50L * 60_000L, 1)
+        val focusDone = engine.reduceWithSessionOverride(
+            started.state,
+            TimerCommand.AlarmFired(started.state.segmentId!!, started.state.generation),
+            tFocusDone,
+            savedAutoPolicy,
+            started.nextOverride,
+        )
+        assertEquals(TimerPhase.SHORT_BREAK, focusDone.state.phase)
+        assertEquals(TimerStatus.RUNNING, focusDone.state.status)
+        assertEquals(10L * 60_000L, focusDone.state.plannedDurationMs)
+        assertEquals(OneSessionStage.BREAK_QUEUED, focusDone.nextOverride?.stage)
+
+        // 3. Immediate 10m break finishes within live grace with autoStartNextFocus ON ->
+        // next Focus MUST auto-start at SAVED 25m (NOT leaked 50m!) and override MUST be null.
+        val tBreakDone = ClockSample(tFocusDone.elapsedRealtimeMs + 10L * 60_000L, tFocusDone.wallClockMs + 10L * 60_000L, 1)
+        val breakDone = engine.reduceWithSessionOverride(
+            focusDone.state,
+            TimerCommand.AlarmFired(focusDone.state.segmentId!!, focusDone.state.generation),
+            tBreakDone,
+            savedAutoPolicy,
+            focusDone.nextOverride,
+        )
+        assertNull(breakDone.nextOverride)
+        assertEquals(TimerPhase.FOCUS, breakDone.state.phase)
+        assertEquals(TimerStatus.RUNNING, breakDone.state.status)
+        assertEquals(25L * 60_000L, breakDone.state.plannedDurationMs)
+        assertEquals(25L * 60_000L, breakDone.state.remainingAtAnchorMs)
+        val nextFocusAlarm = breakDone.effects.filterIsInstance<EngineEffect.ScheduleAlarm>().single()
+        assertEquals(tBreakDone.elapsedRealtimeMs + 25L * 60_000L, nextFocusAlarm.triggerAtElapsedMs)
+    }
+
+    @Test
+    fun pomodoroOneSessionOverrideClearsOnFinishEarlySkipBreakResetAndDelayedOverrun() {
+        val savedPolicy = defaultPolicy // 25/5/15, auto-starts OFF
+        val oneSession = OneSessionOverride(
+            mode = TimerMode.POMODORO,
+            stage = OneSessionStage.ARMED,
+            config = TimerConfig(focusMinutes = 50, shortBreakMinutes = 10, longBreakMinutes = 20, longBreakInterval = 4),
+        )
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 1)
+        val idle = ActiveTimerState.initial(TimerMode.POMODORO, savedPolicy)
+
+        // A. FinishEarly during 50m focus -> clears override and reverts IDLE Focus to saved 25m
+        val startedA = engine.reduceWithSessionOverride(idle, TimerCommand.Start, t0, savedPolicy, oneSession)
+        val finishedEarly = engine.reduceWithSessionOverride(
+            startedA.state,
+            TimerCommand.FinishEarly,
+            ClockSample(t0.elapsedRealtimeMs + 12L * 60_000L, t0.wallClockMs + 12L * 60_000L, 1),
+            savedPolicy,
+            startedA.nextOverride,
+        )
+        assertNull(finishedEarly.nextOverride)
+        assertEquals(25L * 60_000L, finishedEarly.state.plannedDurationMs)
+
+        // B. Reset during 50m focus -> clears override and reverts IDLE Focus to saved 25m
+        val resetA = engine.reduceWithSessionOverride(
+            startedA.state,
+            TimerCommand.Reset,
+            ClockSample(t0.elapsedRealtimeMs + 5L * 60_000L, t0.wallClockMs + 5L * 60_000L, 1),
+            savedPolicy,
+            startedA.nextOverride,
+        )
+        assertNull(resetA.nextOverride)
+        assertEquals(25L * 60_000L, resetA.state.plannedDurationMs)
+
+        // C. Focus completes -> Break queued at 10m -> SkipPhase clears override and sets next Focus to saved 25m
+        val focusDone = engine.reduceWithSessionOverride(
+            startedA.state,
+            TimerCommand.AlarmFired(startedA.state.segmentId!!, startedA.state.generation),
+            ClockSample(t0.elapsedRealtimeMs + 50L * 60_000L, t0.wallClockMs + 50L * 60_000L, 1),
+            savedPolicy,
+            startedA.nextOverride,
+        )
+        assertEquals(10L * 60_000L, focusDone.state.plannedDurationMs)
+        assertEquals(OneSessionStage.BREAK_QUEUED, focusDone.nextOverride?.stage)
+
+        val skippedBreak = engine.reduceWithSessionOverride(
+            focusDone.state,
+            TimerCommand.SkipPhase,
+            ClockSample(t0.elapsedRealtimeMs + 51L * 60_000L, t0.wallClockMs + 51L * 60_000L, 1),
+            savedPolicy.copy(autoStartNextFocus = true),
+            focusDone.nextOverride,
+        )
+        assertNull(skippedBreak.nextOverride)
+        assertEquals(TimerPhase.FOCUS, skippedBreak.state.phase)
+        assertEquals(TimerStatus.RUNNING, skippedBreak.state.status)
+        assertEquals(25L * 60_000L, skippedBreak.state.plannedDurationMs)
+
+        // D. Delayed overrun past an auto-started break -> clears override and lands IDLE on saved 25m Focus
+        val autoBreakOverride = oneSession.copy(config = oneSession.config.copy(autoStartBreak = true))
+        val startedD = engine.reduceWithSessionOverride(idle, TimerCommand.Start, t0, savedPolicy.copy(autoStartBreak = true), autoBreakOverride)
+        val hugeOverrun = engine.reduceWithSessionOverride(
+            startedD.state,
+            TimerCommand.Reconcile,
+            ClockSample(t0.elapsedRealtimeMs + 120L * 60_000L, t0.wallClockMs + 120L * 60_000L, 1),
+            savedPolicy.copy(autoStartBreak = true),
+            startedD.nextOverride,
+        )
+        assertNull(hugeOverrun.nextOverride)
+        assertEquals(TimerPhase.FOCUS, hugeOverrun.state.phase)
+        assertEquals(TimerStatus.IDLE, hugeOverrun.state.status)
+        assertEquals(25L * 60_000L, hugeOverrun.state.plannedDurationMs)
+    }
+
+    @Test
+    fun countdownOneSessionOverrideConsumesOnceAndNeverLeaksAcrossModesOrLaterRuns() {
+        val savedPolicy = defaultPolicy.copy(customCountdownDurationMs = 30L * 60_000L)
+        val countdownOverride = OneSessionOverride(
+            mode = TimerMode.CUSTOM_COUNTDOWN,
+            stage = OneSessionStage.ARMED,
+            config = TimerConfig(focusMinutes = 50, shortBreakMinutes = 10, customCountdownMinutes = 45),
+        )
+        val t0 = ClockSample(5_000L, 1_700_000_000_000L, 1)
+        val idleCountdown = ActiveTimerState.initial(TimerMode.CUSTOM_COUNTDOWN, savedPolicy)
+
+        // 1. Mode switch while IDLE (Countdown -> Pomodoro) clears override so Pomodoro keeps saved 25m
+        val switchedToPomo = engine.reduceWithSessionOverride(
+            idleCountdown,
+            TimerCommand.SelectMode(TimerMode.POMODORO),
+            t0,
+            savedPolicy,
+            countdownOverride,
+        )
+        assertNull(switchedToPomo.nextOverride)
+        assertEquals(TimerMode.POMODORO, switchedToPomo.state.mode)
+        assertEquals(25L * 60_000L, switchedToPomo.state.plannedDurationMs)
+
+        // 2. Start 45m one-session Countdown -> completes -> clears override and next IDLE countdown reverts to saved 30m
+        val started = engine.reduceWithSessionOverride(idleCountdown, TimerCommand.Start, t0, savedPolicy, countdownOverride)
+        assertEquals(45L * 60_000L, started.state.plannedDurationMs)
+        assertEquals(OneSessionStage.FOCUS_RUNNING, started.nextOverride?.stage)
+
+        val completed = engine.reduceWithSessionOverride(
+            started.state,
+            TimerCommand.AlarmFired(started.state.segmentId!!, started.state.generation),
+            ClockSample(t0.elapsedRealtimeMs + 45L * 60_000L, t0.wallClockMs + 45L * 60_000L, 1),
+            savedPolicy,
+            started.nextOverride,
+        )
+        assertNull(completed.nextOverride)
+        assertEquals(TimerStatus.IDLE, completed.state.status)
+        assertEquals(30L * 60_000L, completed.state.plannedDurationMs)
+
+        // 3. FinishEarly & Reset on one-session Countdown also clear override immediately
+        val finishedEarly = engine.reduceWithSessionOverride(
+            started.state,
+            TimerCommand.FinishEarly,
+            ClockSample(t0.elapsedRealtimeMs + 10L * 60_000L, t0.wallClockMs + 10L * 60_000L, 1),
+            savedPolicy,
+            started.nextOverride,
+        )
+        assertNull(finishedEarly.nextOverride)
+        assertEquals(30L * 60_000L, finishedEarly.state.plannedDurationMs)
+
+        val reset = engine.reduceWithSessionOverride(
+            started.state,
+            TimerCommand.Reset,
+            ClockSample(t0.elapsedRealtimeMs + 10L * 60_000L, t0.wallClockMs + 10L * 60_000L, 1),
+            savedPolicy,
+            started.nextOverride,
+        )
+        assertNull(reset.nextOverride)
+        assertEquals(30L * 60_000L, reset.state.plannedDurationMs)
+
+        // 4. Arming a one-session 45m Countdown while a saved 30m Countdown is already running
+        // leaves the running 30m countdown untouched, keeps 45m armed for the next countdown,
+        // and clears it once that 45m countdown completes!
+        val runningSaved30 = engine.reduceWithSessionOverride(idleCountdown, TimerCommand.Start, t0, savedPolicy, null).state
+        val firstDone = engine.reduceWithSessionOverride(
+            runningSaved30,
+            TimerCommand.AlarmFired(runningSaved30.segmentId!!, runningSaved30.generation),
+            ClockSample(t0.elapsedRealtimeMs + 30L * 60_000L, t0.wallClockMs + 30L * 60_000L, 1),
+            savedPolicy,
+            countdownOverride, // ARMED while first countdown was running
+        )
+        assertEquals(OneSessionStage.ARMED, firstDone.nextOverride?.stage)
+        assertEquals(45L * 60_000L, firstDone.state.plannedDurationMs)
+
+        val secondStart = engine.reduceWithSessionOverride(
+            firstDone.state,
+            TimerCommand.Start,
+            ClockSample(t0.elapsedRealtimeMs + 31L * 60_000L, t0.wallClockMs + 31L * 60_000L, 1),
+            savedPolicy,
+            firstDone.nextOverride,
+        )
+        assertEquals(45L * 60_000L, secondStart.state.plannedDurationMs)
+        assertEquals(OneSessionStage.FOCUS_RUNNING, secondStart.nextOverride?.stage)
+        val secondDone = engine.reduceWithSessionOverride(
+            secondStart.state,
+            TimerCommand.AlarmFired(secondStart.state.segmentId!!, secondStart.state.generation),
+            ClockSample(t0.elapsedRealtimeMs + 76L * 60_000L, t0.wallClockMs + 76L * 60_000L, 1),
+            savedPolicy,
+            secondStart.nextOverride,
+        )
+        assertNull(secondDone.nextOverride)
+        assertEquals(30L * 60_000L, secondDone.state.plannedDurationMs)
     }
 }

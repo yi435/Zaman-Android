@@ -24,8 +24,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.studytimer.app.domain.model.OneSessionOverride
+import com.studytimer.app.domain.model.OneSessionStage
 import com.studytimer.app.domain.model.TimerConfig
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,12 +71,8 @@ class TimerRepository(
 
     val lastSelectedSubjectIdFlow: Flow<String?> = preferences.lastSelectedSubjectIdFlow
 
-    private val oneSessionOverrideFlow = MutableStateFlow<TimerConfig?>(null)
-
     val preferencesSnapshotFlow: Flow<com.studytimer.app.domain.model.TimerPreferencesSnapshot> =
-        combine(preferences.preferencesSnapshotFlow, oneSessionOverrideFlow) { snapshot, override ->
-            snapshot.withOneSessionOverride(override)
-        }
+        preferences.preferencesSnapshotFlow
 
     val appearanceSettingsFlow: Flow<com.studytimer.app.domain.model.AppearanceSettings> =
         preferences.appearanceSettingsFlow
@@ -84,9 +81,6 @@ class TimerRepository(
         preferences.alertSettingsFlow
 
     val timerPolicyFlow: Flow<TimerPolicy> = preferencesSnapshotFlow.map { it.effectivePolicy }
-
-    private suspend fun currentEffectivePolicy(): TimerPolicy =
-        oneSessionOverrideFlow.value?.toPolicy() ?: preferences.currentPolicy()
 
     fun refreshExactAlarmStatus(): Boolean {
         val granted = alarmScheduler.canScheduleExactAlarms()
@@ -100,34 +94,40 @@ class TimerRepository(
     suspend fun reset() = execute(TimerCommand.Reset)
     suspend fun finishEarly() = execute(TimerCommand.FinishEarly)
     suspend fun skipPhase() = execute(TimerCommand.SkipPhase)
-    suspend fun stopCycle() {
-        oneSessionOverrideFlow.value = null
-        execute(TimerCommand.StopCycle)
-    }
-
+    suspend fun stopCycle() = execute(TimerCommand.StopCycle)
     suspend fun selectMode(mode: TimerMode) = execute(TimerCommand.SelectMode(mode))
     suspend fun startOpenBreak(durationMinutes: Int) =
         execute(TimerCommand.StartOpenBreak(durationMinutes.coerceIn(1, 60) * 60_000L))
     suspend fun dismissRecoveryNotice() = execute(TimerCommand.DismissRecoveryNotice)
 
     /**
-     * Applies an in-memory one-session timing override without modifying saved DataStore
-     * defaults or named presets. Never alters an already running or paused timer segment.
+     * Persists a mode-scoped one-session timing override without modifying saved defaults
+     * or named presets. Never alters an already running or paused timer segment.
      */
-    suspend fun setOneSessionOverride(config: TimerConfig?) {
-        oneSessionOverrideFlow.value = config
+    suspend fun setOneSessionOverride(mode: TimerMode, config: TimerConfig?) {
+        val next = if (config != null && (mode == TimerMode.POMODORO || mode == TimerMode.CUSTOM_COUNTDOWN)) {
+            OneSessionOverride(mode = mode, config = config, stage = OneSessionStage.ARMED)
+        } else {
+            null
+        }
+        preferences.setOneSessionOverride(next)
+        syncIdlePolicy()
+    }
+
+    suspend fun clearOneSessionOverride() {
+        preferences.setOneSessionOverride(null)
         syncIdlePolicy()
     }
 
     suspend fun setCustomCountdownMinutes(minutes: Int) {
         preferences.setCustomCountdownMinutes(minutes)
-        oneSessionOverrideFlow.value = null
+        preferences.setOneSessionOverride(null)
         syncIdlePolicy()
     }
 
     suspend fun updateBaseConfig(config: com.studytimer.app.domain.model.TimerConfig) {
         preferences.updateBaseConfig(config)
-        oneSessionOverrideFlow.value = null
+        preferences.setOneSessionOverride(null)
         syncIdlePolicy()
     }
 
@@ -138,13 +138,13 @@ class TimerRepository(
 
     suspend fun resetBaseConfigToClassic() {
         preferences.resetBaseConfigToClassic()
-        oneSessionOverrideFlow.value = null
+        preferences.setOneSessionOverride(null)
         syncIdlePolicy()
     }
 
     suspend fun selectPreset(presetId: String?) {
         preferences.selectPreset(presetId)
-        oneSessionOverrideFlow.value = null
+        preferences.setOneSessionOverride(null)
         syncIdlePolicy()
     }
 
@@ -154,7 +154,7 @@ class TimerRepository(
         activateImmediately: Boolean = true,
     ): com.studytimer.app.domain.model.TimerPreset {
         val created = preferences.createPreset(name, config, activateImmediately)
-        oneSessionOverrideFlow.value = null
+        preferences.setOneSessionOverride(null)
         syncIdlePolicy()
         return created
     }
@@ -227,7 +227,7 @@ class TimerRepository(
      * resurrect a draft or session. Preserves user appearance, alert, base timer, and preset prefs.
      */
     suspend fun eraseAllStudyData(): BulkEraseResult = mutex.withLock {
-        val policy = currentEffectivePolicy()
+        val policy = preferences.currentSnapshot().savedPolicy
         val result = database.withTransaction {
             val current = database.activeTimerDao().get()?.toDomain()
                 ?: ActiveTimerState.initial(policy = policy)
@@ -246,6 +246,7 @@ class TimerRepository(
         }
         alarmScheduler.cancel()
         preferences.setLastSelectedSubjectId(null)
+        preferences.setOneSessionOverride(null)
         result
     }
 
@@ -253,9 +254,20 @@ class TimerRepository(
      * Propagates the effective policy to Room ONLY when the active timer is IDLE.
      * Running and paused segments are strictly untouched.
      */
-    private suspend fun syncIdlePolicy() {
-        val updatedPolicy = currentEffectivePolicy()
-        execute(TimerCommand.ApplyPolicyToIdle(updatedPolicy))
+    private suspend fun syncIdlePolicy() = mutex.withLock {
+        val snapshot = preferences.currentSnapshot()
+        database.withTransaction {
+            val current = database.activeTimerDao().get()?.toDomain()
+                ?: ActiveTimerState.initial(policy = snapshot.savedPolicy)
+            val updatedPolicy = snapshot.effectivePolicyFor(current.mode)
+            val result = engine.reduce(
+                state = current,
+                command = TimerCommand.ApplyPolicyToIdle(updatedPolicy),
+                sample = clockProvider.sample(),
+                policy = updatedPolicy,
+            )
+            database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(result.state))
+        }
     }
 
     suspend fun reconcile() {
@@ -325,17 +337,20 @@ class TimerRepository(
     }
 
     private suspend fun execute(command: TimerCommand) = mutex.withLock {
-        val policy = currentEffectivePolicy()
+        val snapshot = preferences.currentSnapshot()
         val sample = clockProvider.sample()
+        var nextOverrideToPersist: OneSessionOverride? = snapshot.oneSessionOverride
+        var overrideChanged = false
 
         val effects = database.withTransaction {
             val current = database.activeTimerDao().get()?.toDomain()
-                ?: ActiveTimerState.initial(policy = policy)
-            val result = engine.reduce(
+                ?: ActiveTimerState.initial(policy = snapshot.savedPolicy)
+            val result = engine.reduceWithSessionOverride(
                 state = current,
                 command = command,
                 sample = sample,
-                policy = policy,
+                savedPolicy = snapshot.savedPolicy,
+                currentOverride = snapshot.oneSessionOverride,
             )
             database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(result.state))
             result.effects.forEach { effect ->
@@ -345,14 +360,15 @@ class TimerRepository(
                     )
                 }
             }
-            val completedCountdown = current.mode == TimerMode.CUSTOM_COUNTDOWN &&
-                current.status != com.studytimer.app.domain.model.TimerStatus.IDLE &&
-                result.state.status == com.studytimer.app.domain.model.TimerStatus.IDLE &&
-                result.effects.any { it is EngineEffect.PersistDraft }
-            if (completedCountdown) {
-                oneSessionOverrideFlow.value = null
+            if (result.nextOverride != snapshot.oneSessionOverride) {
+                nextOverrideToPersist = result.nextOverride
+                overrideChanged = true
             }
             result.effects
+        }
+
+        if (overrideChanged) {
+            preferences.setOneSessionOverride(nextOverrideToPersist)
         }
 
         // Execute OS side effects after the Room transaction has committed cleanly.

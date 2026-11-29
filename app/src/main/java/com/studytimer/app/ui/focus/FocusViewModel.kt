@@ -112,7 +112,7 @@ class FocusViewModel(
     ) { values ->
         val activeState = values[0] as ActiveTimerState
         val prefsSnapshot = values[1] as TimerPreferencesSnapshot
-        val policy = prefsSnapshot.effectivePolicy
+        val policy = prefsSnapshot.effectivePolicyFor(activeState.mode)
         @Suppress("UNCHECKED_CAST")
         val drafts = values[2] as List<CompletionDraft>
         @Suppress("UNCHECKED_CAST")
@@ -144,13 +144,13 @@ class FocusViewModel(
         FocusUiState(
             display = display,
             accumulatedStudyMs = activeState.accumulatedElapsedMs,
-            effectiveConfig = prefsSnapshot.effectiveConfig,
-            customCountdownMinutes = prefsSnapshot.effectiveConfig.customCountdownMinutes,
+            effectiveConfig = prefsSnapshot.effectiveConfigFor(activeState.mode),
+            customCountdownMinutes = prefsSnapshot.effectiveConfigFor(TimerMode.CUSTOM_COUNTDOWN).customCountdownMinutes,
             baseConfig = prefsSnapshot.baseConfig,
             presets = prefsSnapshot.presets,
             activePresetId = prefsSnapshot.activePresetId,
             activePresetName = prefsSnapshot.activePreset?.name,
-            hasOneSessionOverride = prefsSnapshot.hasOneSessionOverride,
+            hasOneSessionOverride = prefsSnapshot.hasOneSessionOverrideFor(activeState.mode),
             pendingPolicyAppliesNextPhase = pendingNextPhase,
             pendingDrafts = drafts,
             subjects = subjectMeta.first,
@@ -180,7 +180,7 @@ class FocusViewModel(
     }
 
     fun onClearOneSessionOverride() = viewModelScope.launch {
-        repository.setOneSessionOverride(null)
+        repository.clearOneSessionOverride()
     }
 
     fun onSaveInlinePomodoro(
@@ -252,7 +252,7 @@ class FocusViewModel(
                 viewModelScope.launch {
                     when (scope) {
                         InlineEditScope.ONE_SESSION_ONLY -> {
-                            repository.setOneSessionOverride(validation.config)
+                            repository.setOneSessionOverride(TimerMode.POMODORO, validation.config)
                         }
 
                         InlineEditScope.SAVE_TO_DEFAULT -> {
@@ -265,7 +265,7 @@ class FocusViewModel(
                             val activeName = current.activePresetName
                             if (activeId != null && activeName != null) {
                                 repository.updatePreset(activeId, activeName, validation.config)
-                                repository.setOneSessionOverride(null)
+                                repository.clearOneSessionOverride()
                             } else {
                                 repository.updateBaseConfig(validation.config)
                             }
@@ -304,7 +304,7 @@ class FocusViewModel(
                 viewModelScope.launch {
                     when (scope) {
                         InlineEditScope.ONE_SESSION_ONLY -> {
-                            repository.setOneSessionOverride(validation.config)
+                            repository.setOneSessionOverride(TimerMode.CUSTOM_COUNTDOWN, validation.config)
                         }
 
                         InlineEditScope.SAVE_TO_DEFAULT -> {
@@ -319,7 +319,7 @@ class FocusViewModel(
                             val activeName = current.activePresetName
                             if (activeId != null && activeName != null) {
                                 repository.updatePreset(activeId, activeName, validation.config)
-                                repository.setOneSessionOverride(null)
+                                repository.clearOneSessionOverride()
                             } else {
                                 repository.setCustomCountdownMinutes(validation.config.customCountdownMinutes)
                             }

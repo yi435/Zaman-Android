@@ -2,6 +2,11 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Timer-First Reading Room Revision
+- Re-centered first launch on a quiet open-ended **Focus** count-up (`TimerMode.STOPWATCH`), centered 3-tab navigation (`Stats · Focus · Settings`) with Study Planner accessible from `Stats`, Reading Room warm palette + bundled SIL OFL 1.1 STIX Two Text tabular numerals, immersive full-screen clock with tap-to-reveal controls and Back exit, and open-ended Focus manual timed breaks (`TimerCommand.StartOpenBreak`).
+- Added inline Pomodoro and Countdown editors on Focus with explicit **This session only** vs. **Save as Default / Preset** choices.
+- Bounded **This session only** overrides via mode-scoped `OneSessionOverride` persisted in DataStore (`one_session_override_v1`) and coordinated by `TimerEngine.reduceWithSessionOverride(...)`: one Pomodoro focus plus its immediate break (reverting to saved policy for the next focus, including `autoStartNextFocus`), one Countdown run, and consistent clearing across finish early, skip break, reset, stop cycle, mode switch, and bulk erase, with process-death recovery.
+
 ## Slice 5 — Local Data Ownership & Final Documentation
 - Added pure Kotlin versioned UTF-8 JSON archive serializer (`domain/export/StudyDataExporter.kt`, `schemaVersion = 1`) exporting saved subjects and sessions with exact timestamps, durations, IDs, status, subject linkage, optional topic/notes, and manual-entry flag.
 - Added **Settings > Data & Privacy** with user-directed SAF `CreateDocument` JSON export (no storage permissions, no temp files, explicit success/cancel/error feedback) and confirmed bulk **Erase Study Data** coordinated through `TimerRepository` mutex + Room transaction + alarm cancellation + bumped timer generation (preserving app preferences).

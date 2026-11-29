@@ -32,7 +32,7 @@ All app data is stored inside Android's private app sandbox (`/data/data/com.stu
    - `active_timer_state`: single active/idle timer checkpoint row (`id = 1`, `mode`, `phase`, `status`, `segmentId`, `generation`, `completedFocusCountInCycle`, `plannedDurationMs`, `remainingAtAnchorMs`, `accumulatedElapsedMs`, `anchorElapsedRealtimeMs`, `anchorWallClockMs`, `anchorBootCount`, `startedWallClockMs`, `recoveryNotice`).
 2. **Preferences DataStore (`files/datastore/study_timer_prefs.preferences_pb`)**:
    - Base timer settings (`focus_minutes`, `short_break_minutes`, `long_break_minutes`, `long_break_interval`, `custom_countdown_minutes`, `auto_start_break`, `auto_start_next_focus`).
-   - Named timer presets (`saved_presets_json`, `active_preset_id`).
+   - Named timer presets (`saved_presets_json`, `active_preset_id`) and active bounded one-session override (`one_session_override_v1`, automatically cleared once the single session completes, resets, skips, switches mode, or on bulk study-data erase).
    - Convenience selection (`last_selected_subject_id`).
    - Appearance & screen settings (`theme_mode`, `accent_palette`, `keep_screen_on_while_running`).
    - Completion alert settings (`completion_sound`, `completion_vibration_enabled`).

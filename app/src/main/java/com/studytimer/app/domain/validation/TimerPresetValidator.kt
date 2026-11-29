@@ -1,6 +1,9 @@
 package com.studytimer.app.domain.validation
 
 import com.studytimer.app.domain.model.TimerConfig
+import com.studytimer.app.domain.model.OneSessionOverride
+import com.studytimer.app.domain.model.OneSessionStage
+import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPreset
 
 sealed interface TimerConfigValidationResult {
@@ -304,5 +307,77 @@ object TimerPresetCodec {
                 i += 1
             }
         }
+    }
+}
+
+
+/**
+ * Compact pure-Kotlin serializer for persisting an active [OneSessionOverride] in Preferences
+ * DataStore so a started one-session Pomodoro focus preserves its matching immediate break across
+ * background process death or reboot without requiring a Room schema migration.
+ */
+object OneSessionOverrideCodec {
+    private const val DELIM = "|"
+
+    fun encode(override: OneSessionOverride): String {
+        val c = override.config
+        return listOf(
+            "v1",
+            override.mode.name,
+            override.stage.name,
+            c.focusMinutes.toString(),
+            c.shortBreakMinutes.toString(),
+            c.longBreakMinutes.toString(),
+            c.longBreakInterval.toString(),
+            c.customCountdownMinutes.toString(),
+            if (c.autoStartBreak) "1" else "0",
+            if (c.autoStartNextFocus) "1" else "0",
+        ).joinToString(DELIM)
+    }
+
+    fun decode(raw: String?): OneSessionOverride? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.split(DELIM)
+        if (parts.size != 10 || parts[0] != "v1") return null
+        val mode = runCatching { TimerMode.valueOf(parts[1]) }.getOrNull() ?: return null
+        if (mode != TimerMode.POMODORO && mode != TimerMode.CUSTOM_COUNTDOWN) return null
+        val stage = runCatching { OneSessionStage.valueOf(parts[2]) }.getOrNull() ?: return null
+
+        val focus = parts[3].toIntOrNull()?.coerceIn(
+            TimerPresetValidator.MIN_FOCUS_MINUTES,
+            TimerPresetValidator.MAX_FOCUS_MINUTES,
+        ) ?: return null
+        val shortBreak = parts[4].toIntOrNull()?.coerceIn(
+            TimerPresetValidator.MIN_SHORT_BREAK_MINUTES,
+            TimerPresetValidator.MAX_SHORT_BREAK_MINUTES,
+        ) ?: return null
+        val longBreak = parts[5].toIntOrNull()?.coerceIn(
+            TimerPresetValidator.MIN_LONG_BREAK_MINUTES,
+            TimerPresetValidator.MAX_LONG_BREAK_MINUTES,
+        ) ?: return null
+        val interval = parts[6].toIntOrNull()?.coerceIn(
+            TimerPresetValidator.MIN_LONG_BREAK_INTERVAL,
+            TimerPresetValidator.MAX_LONG_BREAK_INTERVAL,
+        ) ?: return null
+        val countdown = parts[7].toIntOrNull()?.coerceIn(
+            TimerPresetValidator.MIN_COUNTDOWN_MINUTES,
+            TimerPresetValidator.MAX_COUNTDOWN_MINUTES,
+        ) ?: return null
+        val autoBreak = parts[8] == "1"
+        val autoNextFocus = parts[9] == "1"
+
+        return OneSessionOverride(
+            mode = mode,
+            stage = stage,
+            config = TimerConfig(
+                focusMinutes = focus,
+                shortBreakMinutes = shortBreak,
+                longBreakMinutes = longBreak,
+                longBreakInterval = interval,
+                customCountdownMinutes = countdown,
+                autoStartBreak = autoBreak,
+                autoStartNextFocus = autoNextFocus,
+            ),
+        )
     }
 }

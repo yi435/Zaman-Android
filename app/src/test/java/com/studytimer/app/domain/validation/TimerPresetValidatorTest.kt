@@ -2,6 +2,9 @@ package com.studytimer.app.domain.validation
 
 import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
+import com.studytimer.app.domain.model.OneSessionOverride
+import com.studytimer.app.domain.model.OneSessionStage
+import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -186,10 +189,14 @@ class TimerPresetValidatorTest {
             longBreakInterval = 4,
             customCountdownMinutes = 18,
         )
-        val withOverride = snapshot.withOneSessionOverride(oneSession)
-        assertEquals(40, withOverride.effectiveConfig.focusMinutes)
-        assertEquals(18, withOverride.effectiveConfig.customCountdownMinutes)
-        assertEquals(true, withOverride.hasOneSessionOverride)
+        val withOverride = snapshot.withOneSessionOverride(
+            OneSessionOverride(mode = TimerMode.POMODORO, config = oneSession, stage = OneSessionStage.ARMED)
+        )
+        assertEquals(40, withOverride.effectiveConfigFor(TimerMode.POMODORO).focusMinutes)
+        // Countdown mode is unaffected by a Pomodoro-scoped override!
+        assertEquals(30, withOverride.effectiveConfigFor(TimerMode.CUSTOM_COUNTDOWN).customCountdownMinutes)
+        assertEquals(true, withOverride.hasOneSessionOverrideFor(TimerMode.POMODORO))
+        assertEquals(false, withOverride.hasOneSessionOverrideFor(TimerMode.CUSTOM_COUNTDOWN))
         // Base config and saved preset remain completely untouched
         assertEquals(25, withOverride.baseConfig.focusMinutes)
         assertEquals(50, withOverride.presets.single().config.focusMinutes)
@@ -198,6 +205,29 @@ class TimerPresetValidatorTest {
         // Clearing override restores the saved preset cleanly
         val cleared = withOverride.withOneSessionOverride(null)
         assertEquals(false, cleared.hasOneSessionOverride)
-        assertEquals(50, cleared.effectiveConfig.focusMinutes)
+        assertEquals(50, cleared.effectiveConfigFor(TimerMode.POMODORO).focusMinutes)
+    }
+
+    @Test
+    fun oneSessionOverrideCodecRoundTripsAcrossProcessDeathAndRejectsCorruptValues() {
+        val original = OneSessionOverride(
+            mode = TimerMode.POMODORO,
+            stage = OneSessionStage.FOCUS_RUNNING,
+            config = TimerConfig(
+                focusMinutes = 50,
+                shortBreakMinutes = 10,
+                longBreakMinutes = 20,
+                longBreakInterval = 3,
+                customCountdownMinutes = 30,
+                autoStartBreak = true,
+                autoStartNextFocus = false,
+            ),
+        )
+        val encoded = OneSessionOverrideCodec.encode(original)
+        assertEquals(original, OneSessionOverrideCodec.decode(encoded))
+        assertEquals(null, OneSessionOverrideCodec.decode(null))
+        assertEquals(null, OneSessionOverrideCodec.decode(""))
+        assertEquals(null, OneSessionOverrideCodec.decode("corrupt|data"))
+        assertEquals(null, OneSessionOverrideCodec.decode("v1|STOPWATCH|ARMED|25|5|15|4|30|0|0"))
     }
 }

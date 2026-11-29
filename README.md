@@ -5,7 +5,8 @@ A local-first native Android study timer and offline study companion built with 
 ## Features
 
 - **Focus Timer (`Focus` tab)**
-  - One-tap default **Pomodoro** (`25/5/15` min, long break every `4` completed focus blocks), plus explicit **Custom Countdown** and **Stopwatch** modes.
+  - The first launch opens an open-ended **Focus** clock at `00:00`. Start in one tap, take a timed break, or use the full-screen clock.
+  - **Pomodoro** and **Countdown** are available from the same screen. Edit their durations there for one session or save the timing as a default or preset. The default Pomodoro is `25/5/15` minutes with a long break every four focus blocks.
   - Pause, resume, reset, finish early, skip break, and stop cycle controls.
   - Persistent timer state across backgrounding, screen lock, process death, and device reboot using monotonic `elapsedRealtime` anchors plus boot-count/wall-clock fallback.
   - Completion alarms (`SCHEDULE_EXACT_ALARM` with automatic inexact fallback), optional completion notifications, and fast Save/Discard completion drafts with optional subject reuse, topic, and notes.
@@ -14,7 +15,7 @@ A local-first native Android study timer and offline study companion built with 
   - Daily and weekly activity charts, subject breakdown (including Unassigned), completed vs. total counts, and average saved session length.
   - Full session history with manual entry, metadata/timing editing (preserving exact timestamps/durations unless explicitly changed), and individual deletion.
   - Subject management (create, rename, delete with `ON DELETE SET NULL` preserving historical sessions).
-- **Offline Study Companion (`Companion` tab)**
+- **Offline Study Planner (`Stats` → `Planner`)**
   - Local deterministic study-block planner matching your supplied minute budget and active timing rhythm, with optional saved subject and chapter/section distribution.
   - Recent and weekly accountability summary derived directly from saved Room sessions (empty history, recent gap, and active week guidance).
   - Clean `StudyCompanionProvider` domain interface backed by `LocalStudyCompanionProvider` (no network or API keys).

@@ -77,7 +77,7 @@ Wall-clock recovery across a reboot cannot disambiguate every clock change that 
 ### 3.1 Modes & Phases
 - **Pomodoro**: Default `25m` Focus / `5m` Short Break / `15m` Long Break, with a Long Break queued after every **4 naturally completed** Focus segments (`completedFocusCountInCycle % 4 == 0 && completedFocusCountInCycle > 0`).
 - **Custom Countdown**: User-configured single countdown segment (default `30m`, adjustable in minutes) that saves as a study session on completion or finish-early.
-- **Stopwatch**: Open-ended count-up timer. Requires **no alarm and no background service**; elapsed time is derived directly from `accumulatedElapsedMs + deltaMs`.
+- **Focus** is the default for a fresh install and uses the existing `STOPWATCH` storage mode. Study time counts up from `accumulatedElapsedMs + deltaMs`. A manually started timed break uses the existing alarm scheduler and preserves the accumulated study duration. Returning from a break leaves Focus paused until the user resumes.
 
 ### 3.2 Status Lifecycle
 `IDLE` → `RUNNING` ↔ `PAUSED` → (`PHASE_COMPLETED` or next phase / `IDLE`).
@@ -179,6 +179,13 @@ All domain tables live in a single Room database so active state, drafts, and sa
 - Future slices: local Companion and user-directed export.
 
 ---
+
+### 4.5 Bounded One-Session Timer Overrides (`one_session_override_v1`)
+- Inline Pomodoro and Countdown editors on Focus default to **"This session only"**, which stores a mode-scoped `OneSessionOverride(mode, config, stage)` in Preferences DataStore (`one_session_override_v1`, encoded via `OneSessionOverrideCodec`) without modifying saved Base Settings, saved named presets, or the Room v1 schema.
+- **Exact lifetime (`TimerEngine.reduceWithSessionOverride`)**:
+  - **Pomodoro (`POMODORO`)**: Applies strictly to **one Focus block plus its immediate break** (`ARMED -> FOCUS_RUNNING -> BREAK_QUEUED -> null`). When that immediate break completes (including with `autoStartNextFocus = true`), is skipped (`SkipPhase`), or is bypassed during a delayed overrun past an auto-started break, the override clears and the next Focus uses the saved policy. `FinishEarly`, `Reset`, `StopCycle`, idle mode switches (`SelectMode`), preset switches, and bulk study-data erasure also clear the override cleanly.
+  - **Countdown (`CUSTOM_COUNTDOWN`)**: Applies strictly to **one Countdown run** (`ARMED -> FOCUS_RUNNING -> null`), clearing on completion, `FinishEarly`, `Reset`, idle mode switch, or saved-config update. If armed while an earlier Countdown is already running, the running segment keeps its original duration untouched and the armed override applies to the single upcoming Countdown.
+  - **Process death recovery**: Because `one_session_override_v1` is persisted in DataStore alongside Room's `active_timer_state`, a started one-session Pomodoro focus (`FOCUS_RUNNING`) still queues its matching one-session immediate break after background process death or reboot, then reverts cleanly to saved policy on break end/skip.
 
 ## 5. Alarm Delivery, Notifications & Android 15 (API 35) Limits
 

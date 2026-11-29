@@ -190,3 +190,15 @@ Final export and erase tests used the Pixel 7 Android 15 API 35 AVD in a disposa
 | Cross the erased timer's deadline | Waiting beyond the old deadline created no draft or session. The copy in Downloads remained readable, and a new countdown could start, pause, and reset. |
 
 The final APK retains `allowBackup=false`, legacy backup exclusions, and Android 12+ extraction rules. It requests no Internet or storage permission. The emulator suite covers inexact alarm scheduling and recovery, while exact delivery was measured after process death, with the screen asleep, and after reboot. Inexact delivery delay in Doze, audible playback, physical vibration, and TalkBack operation were outside the measured coverage.
+
+## Reading Room timer-first revision
+
+A fresh `./gradlew testDebugUnitTest assembleDebug --offline --no-daemon --rerun-tasks --console=plain` build completed and passed all 63 JVM tests. The on-device checks used a separate Pixel 7 Android 15 API 35 AVD on `emulator-5556` with a test fixture from the baseline APK.
+
+- Upgrading with `adb install -r` preserved the existing saved session and the paused Pomodoro's mode, phase, segment ID, generation, planned duration, and exact remaining time.
+- Fresh install opened at `00:00` in the count-up Focus mode. Starting, taking a one-minute timed break and returning to Focus, then saving wrote the exact pre-break study time.
+- Full screen hid the app navigation. The running clock advanced in full screen. Tapping the clock revealed Pause, and Back returned to the same paused timer. Android showed its standard immersive-mode hint on first entry.
+- A one-off one-minute Countdown restored the 30-minute default after Finish Early.
+- A one-off one-minute Pomodoro survived force-stop and relaunch, queued the selected one-minute break at completion, and restored the 25-minute saved focus length after Skip Break.
+
+The APK retained its existing permissions and requests no Internet access.
