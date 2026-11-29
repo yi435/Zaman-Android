@@ -74,7 +74,7 @@ fun StudyTimerApp(
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.FOCUS.route
 
     val focusViewModel: FocusViewModel = viewModel(
-        factory = FocusViewModel.factory(timerRepository),
+        factory = FocusViewModel.factory(timerRepository, studyHistoryRepository),
     )
     val historyViewModel: HistoryViewModel = viewModel(
         factory = HistoryViewModel.factory(studyHistoryRepository, weeklyGoalCalculator),
@@ -168,6 +168,10 @@ fun StudyTimerApp(
                     onResume = focusViewModel::onResume,
                     onReset = focusViewModel::onReset,
                     onFinishEarly = focusViewModel::onFinishEarly,
+                    onFinishAndSave = focusViewModel::onFinishAndSave,
+                    onOpenDraftEditor = focusViewModel::onOpenDraftEditor,
+                    onDismissDraftEditor = focusViewModel::onDismissDraftEditor,
+                    onCreateSubjectInline = focusViewModel::onCreateSubjectInline,
                     onSkipPhase = focusViewModel::onSkipPhase,
                     onStopCycle = focusViewModel::onStopCycle,
                     onSelectMode = focusViewModel::onSelectMode,

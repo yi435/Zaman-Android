@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Study Timer</string>
+    <string name="app_name">Zaman</string>
     <string name="notification_channel_completion_name">Timer Completions</string>
     <string name="notification_channel_completion_desc">Alerts when a Pomodoro focus, break, or countdown segment finishes.</string>
 </resources>

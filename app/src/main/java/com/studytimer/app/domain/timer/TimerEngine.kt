@@ -19,6 +19,7 @@ sealed interface TimerCommand {
     data object Resume : TimerCommand
     data object Reset : TimerCommand
     data object FinishEarly : TimerCommand
+    data class FinishStudy(val expectedTarget: TimerActionTarget) : TimerCommand
     data object SkipPhase : TimerCommand
     data object StopCycle : TimerCommand
     data class SelectMode(val mode: TimerMode) : TimerCommand
@@ -163,7 +164,8 @@ class TimerEngine(
         return when (activeOverride.mode) {
             TimerMode.CUSTOM_COUNTDOWN -> when (command) {
                 TimerCommand.Reset -> null
-                TimerCommand.FinishEarly -> null
+                TimerCommand.FinishEarly, is TimerCommand.FinishStudy ->
+                    if (nextState == prevState && effects.isEmpty()) activeOverride else null
                 TimerCommand.Start -> if (prevState.status == TimerStatus.IDLE && nextState.status == TimerStatus.RUNNING) {
                     activeOverride.copy(stage = OneSessionStage.FOCUS_RUNNING)
                 } else {
@@ -183,13 +185,15 @@ class TimerEngine(
 
             TimerMode.POMODORO -> when (command) {
                 TimerCommand.Reset -> null
-                TimerCommand.FinishEarly -> if (prevState.phase == TimerPhase.FOCUS) {
-                    null
-                } else if (prevState.phase == TimerPhase.SHORT_BREAK || prevState.phase == TimerPhase.LONG_BREAK) {
-                    // Finishing a break early delegates to SkipPhase -> reverts to saved policy.
-                    null
-                } else {
-                    activeOverride
+                TimerCommand.FinishEarly, is TimerCommand.FinishStudy -> when {
+                    nextState == prevState && effects.isEmpty() -> activeOverride
+                    prevState.phase == TimerPhase.FOCUS &&
+                        (nextState.phase == TimerPhase.SHORT_BREAK || nextState.phase == TimerPhase.LONG_BREAK) ->
+                        // Reconciled natural completion into immediate break -> preserve override for this break!
+                        activeOverride.copy(stage = OneSessionStage.BREAK_QUEUED)
+                    prevState.phase == TimerPhase.FOCUS -> null
+                    prevState.phase == TimerPhase.SHORT_BREAK || prevState.phase == TimerPhase.LONG_BREAK -> null
+                    else -> activeOverride
                 }
                 TimerCommand.SkipPhase -> if (prevState.phase == TimerPhase.SHORT_BREAK || prevState.phase == TimerPhase.LONG_BREAK) {
                     null
@@ -238,6 +242,7 @@ class TimerEngine(
         TimerCommand.Resume -> handleResume(state, sample, policy, postSessionFallbackPolicy)
         TimerCommand.Reset -> handleReset(state, postSessionFallbackPolicy)
         TimerCommand.FinishEarly -> handleFinishEarly(state, sample, policy, postSessionFallbackPolicy)
+        is TimerCommand.FinishStudy -> handleFinishStudy(state, command.expectedTarget, sample, policy, postSessionFallbackPolicy)
         TimerCommand.SkipPhase -> handleSkipPhase(state, sample, postSessionFallbackPolicy)
         TimerCommand.StopCycle -> handleStopCycle(state, postSessionFallbackPolicy)
         is TimerCommand.SelectMode -> handleSelectMode(state, command.mode, postSessionFallbackPolicy)
@@ -478,6 +483,20 @@ class TimerEngine(
         return EngineResult(stopped, listOf(EngineEffect.CancelAlarm))
     }
 
+    private fun handleFinishStudy(
+        state: ActiveTimerState,
+        expectedTarget: TimerActionTarget,
+        sample: ClockSample,
+        policy: TimerPolicy,
+        postSessionFallbackPolicy: TimerPolicy = policy,
+    ): EngineResult {
+        if (!expectedTarget.matches(state)) return EngineResult(state, emptyList())
+        if (state.phase == TimerPhase.SHORT_BREAK || state.phase == TimerPhase.LONG_BREAK) {
+            return EngineResult(state, emptyList())
+        }
+        return handleFinishEarly(state, sample, policy, postSessionFallbackPolicy)
+    }
+
     private fun handleFinishEarly(
         state: ActiveTimerState,
         sample: ClockSample,
@@ -492,15 +511,12 @@ class TimerEngine(
 
         val current = if (state.status == TimerStatus.RUNNING) {
             val reconciled = handleReconcile(state, sample, policy, fromAlarm = false, postSessionFallbackPolicy = postSessionFallbackPolicy)
-            if (reconciled.state.status != TimerStatus.RUNNING) {
-                // Natural completion already happened (or skew-paused).
-                if (reconciled.effects.any { it is EngineEffect.PersistDraft }) {
-                    return reconciled
-                }
-                reconciled.state
-            } else {
-                reconciled.state
+            // Natural completion may transition straight into an auto-started RUNNING break!
+            // Preserve the reconciled focus draft, notification, break alarm, and transitioned state.
+            if (reconciled.effects.any { it is EngineEffect.PersistDraft } || reconciled.state.phase != state.phase) {
+                return reconciled
             }
+            reconciled.state
         } else {
             state
         }

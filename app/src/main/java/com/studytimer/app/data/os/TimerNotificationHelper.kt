@@ -96,7 +96,7 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
             completedPhase == TimerPhase.FOCUS && nextPhase == TimerPhase.SHORT_BREAK ->
                 "Ready to save your session and take a short break."
             completedPhase == TimerPhase.CUSTOM_COUNTDOWN ->
-                "Open Study Timer to save or discard your session."
+                "Open Zaman to save or discard your session."
             nextPhase == TimerPhase.STOPWATCH ->
                 "Break complete — ready to resume Focus."
             else -> "Ready for your next focus session."

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.studytimer.app.data.os.AlarmSchedulePrecision
+import com.studytimer.app.data.repository.StudyHistoryRepository
+import com.studytimer.app.data.repository.SubjectMutationResult
 import com.studytimer.app.data.repository.TimerRepository
 import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.CompletionDraft
@@ -15,6 +17,7 @@ import com.studytimer.app.domain.model.TimerPhase
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
 import com.studytimer.app.domain.model.TimerPreset
 import com.studytimer.app.domain.model.TimerStatus
+import com.studytimer.app.domain.timer.TimerActionTarget
 import com.studytimer.app.domain.timer.TimerDisplayState
 import com.studytimer.app.domain.timer.TimerEngine
 import com.studytimer.app.domain.validation.TimerConfigValidationResult
@@ -51,6 +54,7 @@ data class FocusUiState(
         longBreakInterval = 4,
         recoveryNotice = RecoveryNotice.NONE,
     ),
+    val actionTarget: TimerActionTarget? = null,
     val accumulatedStudyMs: Long = 0L,
     val effectiveConfig: TimerConfig = TimerConfig.CLASSIC_DEFAULT,
     val customCountdownMinutes: Int = 30,
@@ -61,6 +65,7 @@ data class FocusUiState(
     val hasOneSessionOverride: Boolean = false,
     val pendingPolicyAppliesNextPhase: Boolean = false,
     val pendingDrafts: List<CompletionDraft> = emptyList(),
+    val activeEditorDraft: CompletionDraft? = null,
     val subjects: List<Subject> = emptyList(),
     val lastSelectedSubjectId: String? = null,
     val exactAlarmGranted: Boolean = true,
@@ -71,10 +76,12 @@ data class FocusUiState(
 
 class FocusViewModel(
     private val repository: TimerRepository,
+    private val historyRepository: StudyHistoryRepository,
     private val engine: TimerEngine = TimerEngine(),
 ) : ViewModel() {
 
     private val exactAlarmBannerDismissed = MutableStateFlow(false)
+    private val activeEditorDraftIdFlow = MutableStateFlow<String?>(null)
     private var lastAutoReconciledSegmentId: String? = null
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -100,10 +107,15 @@ class FocusViewModel(
         repository.lastSelectedSubjectIdFlow,
     ) { subjects, lastId -> subjects to lastId }
 
+    private val draftPresentationFlow = combine(
+        repository.pendingDraftsFlow,
+        activeEditorDraftIdFlow,
+    ) { drafts, editorId -> drafts to editorId }
+
     val uiState: StateFlow<FocusUiState> = combine(
         repository.activeTimerStateFlow,
         repository.preferencesSnapshotFlow,
-        repository.pendingDraftsFlow,
+        draftPresentationFlow,
         subjectMetadataFlow,
         repository.exactAlarmGranted,
         exactAlarmBannerDismissed,
@@ -114,7 +126,12 @@ class FocusViewModel(
         val prefsSnapshot = values[1] as TimerPreferencesSnapshot
         val policy = prefsSnapshot.effectivePolicyFor(activeState.mode)
         @Suppress("UNCHECKED_CAST")
-        val drafts = values[2] as List<CompletionDraft>
+        val draftPair = values[2] as Pair<List<CompletionDraft>, String?>
+        val drafts = draftPair.first
+        val editorDraftId = draftPair.second
+        val activeEditorDraft = editorDraftId?.let { id ->
+            drafts.firstOrNull { it.completionId == id }
+        }
         @Suppress("UNCHECKED_CAST")
         val subjectMeta = values[3] as Pair<List<Subject>, String?>
         val exactGranted = values[4] as Boolean
@@ -143,6 +160,7 @@ class FocusViewModel(
 
         FocusUiState(
             display = display,
+            actionTarget = TimerActionTarget.fromState(activeState),
             accumulatedStudyMs = activeState.accumulatedElapsedMs,
             effectiveConfig = prefsSnapshot.effectiveConfigFor(activeState.mode),
             customCountdownMinutes = prefsSnapshot.effectiveConfigFor(TimerMode.CUSTOM_COUNTDOWN).customCountdownMinutes,
@@ -153,6 +171,7 @@ class FocusViewModel(
             hasOneSessionOverride = prefsSnapshot.hasOneSessionOverrideFor(activeState.mode),
             pendingPolicyAppliesNextPhase = pendingNextPhase,
             pendingDrafts = drafts,
+            activeEditorDraft = activeEditorDraft,
             subjects = subjectMeta.first,
             lastSelectedSubjectId = subjectMeta.second,
             exactAlarmGranted = exactGranted,
@@ -170,7 +189,41 @@ class FocusViewModel(
     fun onPause() = viewModelScope.launch { repository.pause() }
     fun onResume() = viewModelScope.launch { repository.resume() }
     fun onReset() = viewModelScope.launch { repository.reset() }
-    fun onFinishEarly() = viewModelScope.launch { repository.finishEarly() }
+    fun onFinishEarly(expectedTarget: TimerActionTarget?) {
+        val target = expectedTarget ?: return
+        viewModelScope.launch { repository.finishStudy(target) }
+    }
+
+    /**
+     * Explicit Finish & Save: finishes active/paused study matching [expectedTarget] and opens the
+     * draft editor ONLY for the exact draft freshly created by this action (never for stale UI
+     * presses, breaks, zero-elapsed finishes, or preexisting drafts).
+     */
+    fun onFinishAndSave(expectedTarget: TimerActionTarget?) {
+        val target = expectedTarget ?: return
+        viewModelScope.launch {
+            val createdDraftId = repository.finishStudyAndReturnCreatedDraftId(target)
+            if (createdDraftId != null) {
+                activeEditorDraftIdFlow.value = createdDraftId
+            }
+        }
+    }
+
+    fun onOpenDraftEditor(completionId: String) {
+        activeEditorDraftIdFlow.value = completionId
+    }
+
+    fun onDismissDraftEditor() {
+        activeEditorDraftIdFlow.value = null
+    }
+
+    fun onCreateSubjectInline(
+        rawName: String,
+        onResult: (SubjectMutationResult) -> Unit,
+    ) = viewModelScope.launch {
+        val result = historyRepository.addSubject(rawName)
+        onResult(result)
+    }
     fun onSkipPhase() = viewModelScope.launch { repository.skipPhase() }
     fun onStopCycle() = viewModelScope.launch { repository.stopCycle() }
     fun onSelectMode(mode: TimerMode) = viewModelScope.launch { repository.selectMode(mode) }
@@ -350,18 +403,30 @@ class FocusViewModel(
             topic = topic,
             notes = notes,
         )
+        if (activeEditorDraftIdFlow.value == completionId) {
+            activeEditorDraftIdFlow.value = null
+        }
     }
 
     fun onDiscardDraft(completionId: String) = viewModelScope.launch {
         repository.discardDraft(completionId)
+        if (activeEditorDraftIdFlow.value == completionId) {
+            activeEditorDraftIdFlow.value = null
+        }
     }
 
     companion object {
-        fun factory(repository: TimerRepository): ViewModelProvider.Factory =
+        fun factory(
+            repository: TimerRepository,
+            historyRepository: StudyHistoryRepository,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    FocusViewModel(repository = repository) as T
+                    FocusViewModel(
+                        repository = repository,
+                        historyRepository = historyRepository,
+                    ) as T
             }
     }
 }

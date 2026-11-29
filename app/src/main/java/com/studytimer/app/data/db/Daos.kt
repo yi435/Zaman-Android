@@ -21,7 +21,7 @@ interface ActiveTimerDao {
 
 @Dao
 interface CompletionDraftDao {
-    @Query("SELECT * FROM completion_drafts ORDER BY createdAtWallMs ASC")
+    @Query("SELECT * FROM completion_drafts ORDER BY createdAtWallMs DESC")
     fun observeAll(): Flow<List<CompletionDraftEntity>>
 
     @Query("SELECT * FROM completion_drafts WHERE completionId = :completionId LIMIT 1")

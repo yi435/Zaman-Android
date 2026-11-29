@@ -20,6 +20,8 @@ import com.studytimer.app.domain.model.TimerPolicy
 import com.studytimer.app.domain.timer.EngineEffect
 import com.studytimer.app.domain.timer.TimerCommand
 import com.studytimer.app.domain.timer.TimerEngine
+import com.studytimer.app.domain.timer.TimerActionTarget
+import com.studytimer.app.domain.timer.resolveExplicitSaveDraftId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,7 +94,21 @@ class TimerRepository(
     suspend fun pause() = execute(TimerCommand.Pause)
     suspend fun resume() = execute(TimerCommand.Resume)
     suspend fun reset() = execute(TimerCommand.Reset)
-    suspend fun finishEarly() = execute(TimerCommand.FinishEarly)
+    suspend fun finishEarly() {
+        execute(TimerCommand.FinishEarly)
+    }
+
+    suspend fun finishStudy(expectedTarget: TimerActionTarget) {
+        execute(TimerCommand.FinishStudy(expectedTarget))
+    }
+
+    /**
+     * Finishes an active or paused study segment matching [expectedTarget] and returns the exact
+     * `completionId` of the draft freshly created by this invocation, or `null` if the target is
+     * stale, on a break, zero-elapsed, already completed, or already persisted.
+     */
+    suspend fun finishStudyAndReturnCreatedDraftId(expectedTarget: TimerActionTarget): String? =
+        execute(TimerCommand.FinishStudy(expectedTarget))
     suspend fun skipPhase() = execute(TimerCommand.SkipPhase)
     suspend fun stopCycle() = execute(TimerCommand.StopCycle)
     suspend fun selectMode(mode: TimerMode) = execute(TimerCommand.SelectMode(mode))
@@ -336,11 +352,12 @@ class TimerRepository(
         }
     }
 
-    private suspend fun execute(command: TimerCommand) = mutex.withLock {
+    private suspend fun execute(command: TimerCommand): String? = mutex.withLock {
         val snapshot = preferences.currentSnapshot()
         val sample = clockProvider.sample()
         var nextOverrideToPersist: OneSessionOverride? = snapshot.oneSessionOverride
         var overrideChanged = false
+        var createdDraftId: String? = null
 
         val effects = database.withTransaction {
             val current = database.activeTimerDao().get()?.toDomain()
@@ -353,13 +370,22 @@ class TimerRepository(
                 currentOverride = snapshot.oneSessionOverride,
             )
             database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(result.state))
+            var anyDraftInserted = false
             result.effects.forEach { effect ->
                 if (effect is EngineEffect.PersistDraft) {
-                    database.completionDraftDao().insertIgnore(
+                    val insertedRowId = database.completionDraftDao().insertIgnore(
                         CompletionDraftEntity.fromDomain(effect.draft)
                     )
+                    if (insertedRowId != -1L) {
+                        anyDraftInserted = true
+                    }
                 }
             }
+            createdDraftId = resolveExplicitSaveDraftId(
+                previousState = current,
+                effects = result.effects,
+                wasDraftInserted = anyDraftInserted,
+            )
             if (result.nextOverride != snapshot.oneSessionOverride) {
                 nextOverrideToPersist = result.nextOverride
                 overrideChanged = true
@@ -401,5 +427,6 @@ class TimerRepository(
                 is EngineEffect.PersistDraft -> Unit // Already committed inside the Room transaction.
             }
         }
+        createdDraftId
     }
 }

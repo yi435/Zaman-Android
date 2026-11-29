@@ -33,7 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Contrast
@@ -88,6 +92,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studytimer.app.data.repository.SubjectMutationResult
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.RecoveryNotice
@@ -95,9 +100,13 @@ import com.studytimer.app.domain.model.Subject
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
 import com.studytimer.app.domain.model.TimerStatus
+import com.studytimer.app.domain.timer.TimerActionTarget
 import com.studytimer.app.ui.theme.ReadingRoomClockFontFamily
 import com.studytimer.app.ui.theme.StudyColors
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,7 +119,11 @@ fun FocusScreen(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onReset: () -> Unit,
-    onFinishEarly: () -> Unit,
+    onFinishEarly: (TimerActionTarget?) -> Unit,
+    onFinishAndSave: (TimerActionTarget?) -> Unit,
+    onOpenDraftEditor: (completionId: String) -> Unit,
+    onDismissDraftEditor: () -> Unit,
+    onCreateSubjectInline: (rawName: String, onResult: (SubjectMutationResult) -> Unit) -> Unit,
     onSkipPhase: () -> Unit,
     onStopCycle: () -> Unit,
     onSelectMode: (TimerMode) -> Unit,
@@ -154,9 +167,8 @@ fun FocusScreen(
         else -> StudyColors.OnFocusAccent
     }
 
-    var draftSheetDismissedForId by remember { mutableStateOf<String?>(null) }
-    val activeDraft = uiState.pendingDrafts.firstOrNull()
-    val showDraftSheet = activeDraft != null && draftSheetDismissedForId != activeDraft.completionId
+    var showDraftInbox by rememberSaveable { mutableStateOf(false) }
+    val editorDraft = uiState.activeEditorDraft
 
     var showInlinePomodoroSheet by remember { mutableStateOf(false) }
     var showInlineCountdownSheet by remember { mutableStateOf(false) }
@@ -179,7 +191,8 @@ fun FocusScreen(
             onStart = onStart,
             onPause = onPause,
             onResume = onResume,
-            onFinishEarly = onFinishEarly,
+            onFinishEarly = { onFinishEarly(uiState.actionTarget) },
+            onFinishAndSave = { onFinishAndSave(uiState.actionTarget) },
             onSkipPhase = onSkipPhase,
             onOpenBreakPicker = { showOpenBreakPicker = true },
         )
@@ -196,16 +209,15 @@ fun FocusScreen(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Minimal Reading Room top chrome: understated mode strip + full-screen button
+                // Top utility row: labeled Drafts bell with live count + Full-screen toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    QuietModeRow(
-                        selectedMode = display.mode,
-                        enabled = uiState.isModeSwitchAllowed,
-                        onSelectMode = onSelectMode,
+                    DraftInboxBellButton(
+                        draftCount = uiState.pendingDrafts.size,
+                        onClick = { showDraftInbox = true },
                     )
                     IconButton(
                         onClick = { onToggleFullScreen(true) },
@@ -218,6 +230,15 @@ fun FocusScreen(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Centered quiet mode switcher (Focus · Pomodoro · Countdown)
+                QuietModeRow(
+                    selectedMode = display.mode,
+                    enabled = uiState.isModeSwitchAllowed,
+                    onSelectMode = onSelectMode,
+                )
 
                 // Quiet contextual banners (only shown when directly relevant — never on clean count-up Focus)
                 if (display.recoveryNotice == RecoveryNotice.CLOCK_SKEW_PAUSED) {
@@ -253,33 +274,7 @@ fun FocusScreen(
                     )
                 }
 
-                if (activeDraft != null && !showDraftSheet) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        onClick = { draftSheetDismissedForId = null },
-                        shape = RoundedCornerShape(12.dp),
-                        color = StudyColors.SurfaceElevated,
-                        border = BorderStroke(1.dp, StudyColors.FocusAccent.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "${uiState.pendingDrafts.size} unsaved session draft(s)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StudyColors.TextPrimary,
-                            )
-                            Text(
-                                text = "Review",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = StudyColors.FocusAccent,
-                            )
-                        }
-                    }
-                }
+
 
                 Spacer(modifier = Modifier.weight(1f, fill = true))
                 Spacer(modifier = Modifier.height(20.dp))
@@ -407,7 +402,8 @@ fun FocusScreen(
                     onPause = onPause,
                     onResume = onResume,
                     onReset = onReset,
-                    onFinishEarly = onFinishEarly,
+                    onFinishEarly = { onFinishEarly(uiState.actionTarget) },
+                    onFinishAndSave = { onFinishAndSave(uiState.actionTarget) },
                     onSkipPhase = onSkipPhase,
                     onStopCycle = onStopCycle,
                     onOpenBreakPicker = { showOpenBreakPicker = true },
@@ -492,27 +488,49 @@ fun FocusScreen(
         }
     }
 
-    // Completion draft quick-save sheet (preserved cleanly even from full-screen)
-    if (activeDraft != null && draftSheetDismissedForId != activeDraft.completionId) {
+    // Opt-in Draft Inbox sheet (opened from the labeled Drafts bell)
+    if (showDraftInbox) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { draftSheetDismissedForId = activeDraft.completionId },
+            onDismissRequest = { showDraftInbox = false },
+            sheetState = sheetState,
+            containerColor = StudyColors.Surface,
+            contentColor = StudyColors.TextPrimary,
+        ) {
+            DraftInboxSheetContent(
+                drafts = uiState.pendingDrafts,
+                onOpenDraft = { completionId ->
+                    showDraftInbox = false
+                    onOpenDraftEditor(completionId)
+                },
+                onDiscardDraft = onDiscardDraft,
+                onClose = { showDraftInbox = false },
+            )
+        }
+    }
+
+    // Opt-in Completion Draft editor sheet (ONLY opened by explicit Finish & Save or from Draft Inbox).
+    // Dismissing keeps the draft persisted in the inbox.
+    if (editorDraft != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismissDraftEditor,
             sheetState = sheetState,
             containerColor = StudyColors.Surface,
             contentColor = StudyColors.TextPrimary,
         ) {
             CompletionDraftSheetContent(
-                draft = activeDraft,
+                draft = editorDraft,
                 subjects = uiState.subjects,
                 lastSelectedSubjectId = uiState.lastSelectedSubjectId,
+                onCreateSubjectInline = onCreateSubjectInline,
                 onSave = { subjectId, topic, notes ->
-                    draftSheetDismissedForId = null
-                    onSaveDraft(activeDraft.completionId, subjectId, topic, notes)
+                    onSaveDraft(editorDraft.completionId, subjectId, topic, notes)
                 },
                 onDiscard = {
-                    draftSheetDismissedForId = null
-                    onDiscardDraft(activeDraft.completionId)
+                    onDiscardDraft(editorDraft.completionId)
                 },
+                onKeepDraft = onDismissDraftEditor,
             )
         }
     }
@@ -533,6 +551,7 @@ private fun FullScreenClockView(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinishEarly: () -> Unit,
+    onFinishAndSave: () -> Unit,
     onSkipPhase: () -> Unit,
     onOpenBreakPicker: () -> Unit,
 ) {
@@ -779,9 +798,19 @@ private fun FullScreenClockView(
                             OutlinedButton(
                                 onClick = onFinishEarly,
                                 shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             ) {
                                 Text("Finish")
+                            }
+                            FilledTonalButton(
+                                onClick = onFinishAndSave,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Finish and save"
+                                },
+                            ) {
+                                Text("Save")
                             }
                         }
                     }
@@ -955,6 +984,7 @@ private fun FocusActionControls(
     onResume: () -> Unit,
     onReset: () -> Unit,
     onFinishEarly: () -> Unit,
+    onFinishAndSave: () -> Unit,
     onSkipPhase: () -> Unit,
     onStopCycle: () -> Unit,
     onOpenBreakPicker: () -> Unit,
@@ -1086,51 +1116,81 @@ private fun FocusActionControls(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH) {
+                    if (!isBreakPhase) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             OutlinedButton(
-                                onClick = onOpenBreakPicker,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Break", maxLines = 1)
-                            }
-                        }
-                        if (!isBreakPhase) {
-                            FilledTonalButton(
                                 onClick = onFinishEarly,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(14.dp),
                             ) {
                                 Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text(if (display.mode == TimerMode.STOPWATCH) "Finish" else "Finish Early", maxLines = 1)
+                                Text("Finish", maxLines = 1)
+                            }
+                            FilledTonalButton(
+                                onClick = onFinishAndSave,
+                                modifier = Modifier.weight(1.25f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Finish & Save", maxLines = 1)
                             }
                         }
-                        if (display.mode == TimerMode.POMODORO && isBreakPhase) {
-                            FilledTonalButton(
-                                onClick = onSkipPhase,
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH) {
+                                OutlinedButton(
+                                    onClick = onOpenBreakPicker,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Break", maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onReset,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(14.dp),
                             ) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Skip Break", maxLines = 1)
+                                Text("Reset", maxLines = 1)
                             }
                         }
-                        OutlinedButton(
-                            onClick = onReset,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Reset", maxLines = 1)
+                            if (display.mode == TimerMode.POMODORO) {
+                                FilledTonalButton(
+                                    onClick = onSkipPhase,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Skip Break", maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onReset,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Reset", maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -1158,33 +1218,61 @@ private fun FocusActionControls(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH) {
+                if (!isBreakPhase) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         OutlinedButton(
-                            onClick = onOpenBreakPicker,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Break", maxLines = 1)
-                        }
-                    }
-                    if (!isBreakPhase) {
-                        FilledTonalButton(
                             onClick = onFinishEarly,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
                         ) {
                             Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(if (display.mode == TimerMode.STOPWATCH) "Finish" else "Finish Early", maxLines = 1)
+                            Text("Finish", maxLines = 1)
+                        }
+                        FilledTonalButton(
+                            onClick = onFinishAndSave,
+                            modifier = Modifier.weight(1.25f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Finish & Save", maxLines = 1)
                         }
                     }
-                    if (isBreakPhase) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH) {
+                            OutlinedButton(
+                                onClick = onOpenBreakPicker,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.Coffee, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Break", maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onReset,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Reset", maxLines = 1)
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         FilledTonalButton(
                             onClick = onSkipPhase,
                             modifier = Modifier.weight(1f),
@@ -1194,15 +1282,15 @@ private fun FocusActionControls(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(if (isOpenEndedBreak) "Back to Focus" else "Skip Break", maxLines = 1)
                         }
-                    }
-                    OutlinedButton(
-                        onClick = onReset,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Reset", maxLines = 1)
+                        OutlinedButton(
+                            onClick = onReset,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Reset", maxLines = 1)
+                        }
                     }
                 }
 
@@ -1778,21 +1866,221 @@ private fun InfoBanner(
 }
 
 @Composable
+private fun DraftInboxBellButton(
+    draftCount: Int,
+    onClick: () -> Unit,
+) {
+    val hasDrafts = draftCount > 0
+    val label = if (hasDrafts) "Drafts ($draftCount)" else "Drafts"
+    val a11yDescription = if (hasDrafts) {
+        "Drafts inbox, $draftCount unsaved"
+    } else {
+        "Drafts inbox, none unsaved"
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = if (hasDrafts) StudyColors.FocusAccentDim else StudyColors.Surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasDrafts) StudyColors.FocusAccent.copy(alpha = 0.65f) else StudyColors.BorderSubtle,
+        ),
+        modifier = Modifier.semantics {
+            contentDescription = a11yDescription
+        },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (hasDrafts) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                contentDescription = null,
+                tint = if (hasDrafts) StudyColors.FocusAccent else StudyColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (hasDrafts) StudyColors.TextPrimary else StudyColors.TextSecondary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DraftInboxSheetContent(
+    drafts: List<CompletionDraft>,
+    onOpenDraft: (completionId: String) -> Unit,
+    onDiscardDraft: (completionId: String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US)
+    }
+    val zoneId = remember { ZoneId.systemDefault() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Unsaved Drafts (${drafts.size})",
+                style = MaterialTheme.typography.headlineSmall,
+                color = StudyColors.TextPrimary,
+            )
+            TextButton(onClick = onClose) {
+                Text("Close", color = StudyColors.TextSecondary)
+            }
+        }
+
+        if (drafts.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = StudyColors.SurfaceElevated,
+                border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "No unsaved session drafts right now. Completed or finished study sessions wait here until you save or discard them.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        } else {
+            Text(
+                text = "Open a draft to add optional details and save it to Statistics, or discard it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = StudyColors.TextSecondary,
+            )
+
+            drafts.forEach { draft ->
+                val modeLabel = when (draft.mode) {
+                    TimerMode.STOPWATCH -> "Focus"
+                    TimerMode.POMODORO -> "Pomodoro"
+                    TimerMode.CUSTOM_COUNTDOWN -> "Countdown"
+                }
+                val statusLabel = when (draft.completionStatus) {
+                    CompletionStatus.COMPLETED -> "Completed"
+                    CompletionStatus.FINISHED_EARLY -> "Finished early"
+                }
+                val endedLabel = Instant.ofEpochMilli(draft.endedAtWallMs)
+                    .atZone(zoneId)
+                    .format(dateFormatter)
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = StudyColors.SurfaceElevated,
+                    border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${formatDuration(draft.actualDurationMs, countUp = true)} · $modeLabel",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = StudyColors.TextPrimary,
+                                )
+                                Text(
+                                    text = "$statusLabel · $endedLabel",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = StudyColors.TextSecondary,
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onDiscardDraft(draft.completionId) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = StudyColors.DangerAccent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Discard", color = StudyColors.DangerAccent)
+                            }
+                            FilledTonalButton(
+                                onClick = { onOpenDraft(draft.completionId) },
+                                modifier = Modifier.weight(1.25f),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Open & Save")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompletionDraftSheetContent(
     draft: CompletionDraft,
     subjects: List<Subject>,
     lastSelectedSubjectId: String?,
+    onCreateSubjectInline: (rawName: String, onResult: (SubjectMutationResult) -> Unit) -> Unit,
     onSave: (subjectId: String?, topic: String, notes: String) -> Unit,
     onDiscard: () -> Unit,
+    onKeepDraft: () -> Unit,
 ) {
     val defaultSubjectId = remember(draft.completionId, subjects, lastSelectedSubjectId) {
         lastSelectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
     }
     var selectedSubjectId by rememberSaveable(draft.completionId) { mutableStateOf(defaultSubjectId) }
+    var newlyCreatedSubject by remember(draft.completionId) { mutableStateOf<Subject?>(null) }
+    var showInlineSubjectField by rememberSaveable(draft.completionId) { mutableStateOf(false) }
+    var newSubjectName by rememberSaveable(draft.completionId) { mutableStateOf("") }
+    var newSubjectError by remember(draft.completionId) { mutableStateOf<String?>(null) }
+    var isCreatingSubject by remember(draft.completionId) { mutableStateOf(false) }
+
     var topic by rememberSaveable(draft.completionId) { mutableStateOf("") }
     var notes by rememberSaveable(draft.completionId) { mutableStateOf("") }
 
-    val effectiveSubjectId = selectedSubjectId?.takeIf { id -> subjects.any { it.id == id } }
+    // Include any subject just created inline so it stays selectable immediately before Flow re-emits.
+    val visibleSubjects = remember(subjects, newlyCreatedSubject) {
+        val created = newlyCreatedSubject
+        if (created != null && subjects.none { it.id == created.id }) {
+            listOf(created) + subjects
+        } else {
+            subjects
+        }
+    }
+    val effectiveSubjectId = selectedSubjectId?.takeIf { id -> visibleSubjects.any { it.id == id } }
 
     Column(
         modifier = Modifier
@@ -1803,14 +2091,23 @@ private fun CompletionDraftSheetContent(
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            text = when (draft.completionStatus) {
-                CompletionStatus.COMPLETED -> "Session Complete"
-                CompletionStatus.FINISHED_EARLY -> "Session Finished Early"
-            },
-            style = MaterialTheme.typography.headlineSmall,
-            color = StudyColors.TextPrimary,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = when (draft.completionStatus) {
+                    CompletionStatus.COMPLETED -> "Save Session"
+                    CompletionStatus.FINISHED_EARLY -> "Save Early Session"
+                },
+                style = MaterialTheme.typography.headlineSmall,
+                color = StudyColors.TextPrimary,
+            )
+            TextButton(onClick = onKeepDraft) {
+                Text("Keep Draft", color = StudyColors.TextSecondary)
+            }
+        }
 
         Text(
             text = "Recorded ${formatDuration(draft.actualDurationMs, countUp = true)} (${
@@ -1819,63 +2116,137 @@ private fun CompletionDraftSheetContent(
                     TimerMode.CUSTOM_COUNTDOWN -> "Countdown"
                     TimerMode.STOPWATCH -> "Focus"
                 }
-            }). Save directly or add optional details.",
+            }). Subject, topic, and notes are all optional.",
             style = MaterialTheme.typography.bodyMedium,
             color = StudyColors.TextSecondary,
         )
 
-        if (subjects.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Subject (optional)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = StudyColors.TextSecondary,
-                )
-                LazyRow(
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Subject (optional)",
+                style = MaterialTheme.typography.labelLarge,
+                color = StudyColors.TextSecondary,
+            )
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "draft_subject_none") {
+                    FilterChip(
+                        selected = effectiveSubjectId == null,
+                        onClick = { selectedSubjectId = null },
+                        label = { Text("None", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+                items(visibleSubjects, key = { it.id }) { subject ->
+                    FilterChip(
+                        selected = effectiveSubjectId == subject.id,
+                        onClick = { selectedSubjectId = subject.id },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(subject.colorHex))
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = subject.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+                item(key = "draft_subject_new") {
+                    FilterChip(
+                        selected = showInlineSubjectField,
+                        onClick = {
+                            showInlineSubjectField = !showInlineSubjectField
+                            newSubjectError = null
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text("New subject", maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+
+            if (showInlineSubjectField) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "draft_subject_none") {
-                        FilterChip(
-                            selected = effectiveSubjectId == null,
-                            onClick = { selectedSubjectId = null },
-                            label = { Text("None", maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = StudyColors.FocusAccentDim,
-                                selectedLabelColor = StudyColors.TextPrimary,
-                                containerColor = StudyColors.SurfaceElevated,
-                                labelColor = StudyColors.TextSecondary,
-                            ),
-                        )
+                    OutlinedTextField(
+                        value = newSubjectName,
+                        onValueChange = {
+                            newSubjectName = it
+                            newSubjectError = null
+                        },
+                        label = { Text("New subject name") },
+                        singleLine = true,
+                        isError = newSubjectError != null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalButton(
+                        enabled = !isCreatingSubject,
+                        onClick = {
+                            if (isCreatingSubject) return@FilledTonalButton
+                            isCreatingSubject = true
+                            onCreateSubjectInline(newSubjectName) { result ->
+                                isCreatingSubject = false
+                                when (result) {
+                                    is SubjectMutationResult.Success -> {
+                                        newlyCreatedSubject = result.subject
+                                        selectedSubjectId = result.subject.id
+                                        newSubjectName = ""
+                                        newSubjectError = null
+                                        showInlineSubjectField = false
+                                    }
+
+                                    is SubjectMutationResult.Error -> {
+                                        newSubjectError = result.message
+                                    }
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Add")
                     }
-                    items(subjects, key = { it.id }) { subject ->
-                        FilterChip(
-                            selected = effectiveSubjectId == subject.id,
-                            onClick = { selectedSubjectId = subject.id },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(subject.colorHex))
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = subject.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 180.dp),
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = StudyColors.FocusAccentDim,
-                                selectedLabelColor = StudyColors.TextPrimary,
-                                containerColor = StudyColors.SurfaceElevated,
-                                labelColor = StudyColors.TextSecondary,
-                            ),
-                        )
-                    }
+                }
+                newSubjectError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.DangerAccent,
+                    )
                 }
             }
         }

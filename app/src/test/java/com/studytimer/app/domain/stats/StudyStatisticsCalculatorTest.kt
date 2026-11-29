@@ -253,4 +253,57 @@ class StudyStatisticsCalculatorTest {
         assertEquals(0, StudyStatisticsCalculator.initialScrollAnchorIndex(1, 30))
         assertEquals(0, StudyStatisticsCalculator.initialScrollAnchorIndex(null, 30))
     }
+
+    @Test
+    fun noSubjectSessionsAcrossAllModesAreCountedInAllStatsTotalsBucketsAndUnassignedBreakdown() {
+        val zone = ZoneOffset.UTC
+        val now = LocalDateTime.of(2026, 11, 29, 18, 0).toInstant(zone).toEpochMilli()
+        val sessions = listOf(
+            StudySession(
+                id = "no-sub-focus",
+                mode = TimerMode.STOPWATCH,
+                completionStatus = CompletionStatus.COMPLETED,
+                startedAtWallMs = now - 40L * 60_000L,
+                endedAtWallMs = now - 20L * 60_000L,
+                plannedDurationMs = 0L,
+                durationMs = 20L * 60_000L,
+                subjectId = null,
+                topic = null,
+                notes = null,
+                isManualEntry = false,
+            ),
+            StudySession(
+                id = "no-sub-pomo-early",
+                mode = TimerMode.POMODORO,
+                completionStatus = CompletionStatus.FINISHED_EARLY,
+                startedAtWallMs = now - 15L * 60_000L,
+                endedAtWallMs = now - 5L * 60_000L,
+                plannedDurationMs = 25L * 60_000L,
+                durationMs = 10L * 60_000L,
+                subjectId = null,
+                topic = null,
+                notes = null,
+                isManualEntry = false,
+            ),
+        )
+
+        for (range in StatsRange.entries) {
+            val snap = StudyStatisticsCalculator.calculate(
+                sessions = sessions,
+                subjects = emptyList(),
+                range = range,
+                nowWallMs = now,
+                zoneId = zone,
+            )
+            assertEquals("Total duration mismatch for $range", 30L * 60_000L, snap.totalDurationMs)
+            assertEquals("Saved count mismatch for $range", 2, snap.savedSessionCount)
+            assertEquals("Completed count mismatch for $range", 1, snap.completedSessionCount)
+            assertEquals("Early count mismatch for $range", 1, snap.finishedEarlyCount)
+            assertEquals("Average mismatch for $range", 15L * 60_000L, snap.averageSessionDurationMs)
+            assertEquals("Weekly actual minutes mismatch for $range", 30, snap.thisWeekActualMinutes)
+            assertEquals(1, snap.subjectBreakdown.size)
+            assertEquals(StudyStatisticsCalculator.UNASSIGNED_SUBJECT_NAME, snap.subjectBreakdown.single().subjectName)
+            assertEquals(30L * 60_000L, snap.subjectBreakdown.single().totalDurationMs)
+        }
+    }
 }
