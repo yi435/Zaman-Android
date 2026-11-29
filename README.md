@@ -1,52 +1,43 @@
-# Zaman
+# Zaman (Offline Android Study Timer)
 
-A local-first native Android study timer and offline study companion built with Kotlin, Jetpack Compose, Room, and Preferences DataStore. No accounts, no `INTERNET` permission, no ads, no analytics, and no mandatory AI service.
+A local-first native Android study timer (`applicationId = com.studytimer.app`) built with Kotlin, Jetpack Compose, Room, and Preferences DataStore. No accounts, no `INTERNET` permission, no ads, no analytics, and no mandatory AI service.
 
 ## Features
 
-- **Focus Timer (`Focus` tab)**
-  - The first launch opens an open-ended **Focus** clock at `00:00`. Start in one tap, take a timed break, or use the full-screen clock.
-  - **Pomodoro** and **Countdown** are available from the same screen. Edit their durations there for one session or save the timing as a default or preset. The default Pomodoro is `25/5/15` minutes with a long break every four focus blocks.
-  - Pause, resume, reset, finish early, skip break, and stop cycle controls.
-  - Persistent timer state across backgrounding, screen lock, process death, and device reboot using monotonic `elapsedRealtime` anchors plus boot-count/wall-clock fallback.
-  - Completion alarms (`SCHEDULE_EXACT_ALARM` with automatic inexact fallback), optional completion notifications, and fast Save/Discard completion drafts with optional subject reuse, topic, and notes.
-- **Statistics, History & Subjects (`Stats` tab)**
-  - Local calendar-range statistics (**Today**, **This week**, **This month**, **All time**) using half-open local calendar boundaries and Monday week starts.
-  - Daily and weekly activity charts, subject breakdown (including Unassigned), completed vs. total counts, and average saved session length.
-  - Full session history with manual entry, metadata/timing editing (preserving exact timestamps/durations unless explicitly changed), and individual deletion.
-  - Subject management (create, rename, delete with `ON DELETE SET NULL` preserving historical sessions).
-- **Offline Study Planner (`Stats` → `Planner`)**
-  - Local deterministic study-block planner matching your supplied minute budget and active timing rhythm, with optional saved subject and chapter/section distribution.
-  - Recent and weekly accountability summary derived directly from saved Room sessions (empty history, recent gap, and active week guidance).
-  - Clean `StudyCompanionProvider` domain interface backed by `LocalStudyCompanionProvider` (no network or API keys).
+- **Reading Room Focus Clock (`Focus`, center tab)**
+  - Opens on a quiet, centered open-ended **Focus** count-up (`00:00`, backed by persistent stopwatch timing) with optional manual timed breaks (`1–60` min) that pause focus accumulation without adding break minutes to saved study sessions.
+  - One-tap mode switching to **Pomodoro** (`25/5/15`, long break every 4 focus blocks) and **Custom Countdown** (`1–240` min), with inline duration editors directly on the timer screen and explicit **This session only** (mode-scoped, process-death-safe) vs. **Save as Default / Preset** choices.
+  - Persistent timer state across backgrounding, screen lock, process death, and device reboot using monotonic `elapsedRealtime` anchors plus boot-count/wall-clock fallback, exact alarms (`SCHEDULE_EXACT_ALARM` with automatic inexact fallback), and completion notifications.
+  - **Opt-in Session Saving & Draft Inbox**: Completed and finished study sessions wait in the labeled **Drafts** inbox bell until you open, save (with optional subject, inline **+ New subject** creation, topic, and notes), or discard them. Active and paused study segments expose both plain **Finish** and explicit **Finish & Save**.
+  - **Full-Screen Clock**: Labeled **Full Screen** entry action hiding bottom and system bars (`Back` to exit, zero state reset), tap-to-reveal controls, 4 bundled SIL OFL 1.1 clock fonts (`Editorial Serif`, `Instrument Mono`, `Modern Sans`, `Soft Geometric`), 5 built-in contrast-verified backgrounds (`Warm Ink`, `Pure Black`, `Espresso`, `Midnight`, `Forest`), optional local photo import (`OpenDocument`), and an accessible **Keep screen on while running** switch.
+- **Stats, Seven-Day Subject Goals, History & Subjects (`Stats` tab)**
+  - Plain **Total**, saved **Sessions**, and **Average** KPIs across **Today**, **This week**, **This month**, and **All time** using half-open local calendar boundaries and Monday week starts.
+  - **Study Goals (7 Days)**: Set local 7-day hours/minutes targets per subject with exact progress and remaining time calculated from matching saved sessions (including manual and finished-early saves, excluding unsaved drafts).
+  - Interactive daily/weekly charts, subject breakdown (including `Unassigned`), **Subjects** management (`ON DELETE SET NULL` for sessions, automatic cleanup of subject goals), **Log a session** manual entry, 3 recent sessions with **See all** full history, and a low-profile **One-off Study Block Planner** link.
 - **Settings & Data Ownership (`Settings` tab)**
-  - Editable base Pomodoro/countdown defaults, optional auto-start break / next focus, and named local timer presets (create, select, edit, delete) without disturbing an active or paused timer.
-  - Persistent **Dark** (first-launch default), **Light**, and **System** theme modes, contrast-safe accent palettes (`Indigo`, `Emerald`, `Amber`, `Rose`), and optional foreground-only keep-screen-on while running.
-  - Persistent completion sound choices (`System Default`, `Gentle Chime`, `Soft Bell`, `Silent`) and independent vibration toggle mapped to stable Android notification channels.
-  - Explicit user-directed **Export JSON** via Android's Storage Access Framework (`CreateDocument`, `schemaVersion = 1`) and confirmed **Erase Study Data** (preserves app preferences).
+  - Dark (first-launch default), Light, and live System theme modes with 8 WCAG-verified accents (`Amber`, `Terracotta`, `Sage`, `Emerald`, `Indigo`, `Slate`, `Plum`, `Rose`).
+  - Editable base timer settings, named local presets, and completion sound (`System Default`, `Gentle Chime`, `Soft Bell`, `Silent`) + independent vibration mapped to stable Android notification channels.
+  - Explicit user-directed **Export JSON** via Android's Storage Access Framework (`CreateDocument`, `schemaVersion = 1` covering saved sessions and subjects; no in-app import) and confirmed **Erase Study Data** (erases sessions, subjects, 7-day study goals, pending drafts, recent subject, temporary one-session override, and active timer while preserving app preferences).
 
 ## Tech Stack & Versions
 
 Pinned in `gradle/libs.versions.toml` and `app/build.gradle.kts`:
 
-- **Gradle Wrapper**: `9.4.1`
-- **Android Gradle Plugin (AGP)**: `9.1.1`
-- **Kotlin / Compose Compiler**: `2.2.10` (`org.jetbrains.kotlin.plugin.compose`)
-- **KSP**: `2.3.6`
+- **Gradle Wrapper**: `9.4.1` | **AGP**: `9.1.1` | **Kotlin / Compose Compiler**: `2.2.10` | **KSP**: `2.3.6`
 - **SDK**: `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, Java `17`
 - **UI**: Jetpack Compose BOM `2026.03.01` (Material 3, Icons Extended), Navigation Compose `2.9.7`, Activity Compose `1.10.1`, Lifecycle `2.9.4`
-- **Persistence**: Room `2.8.5` (SQLite, schema `v1` exported to `app/schemas/`), Preferences DataStore `1.1.7`
+- **Persistence**: Room `2.8.5` (`study_timer.db`, schema `v1` exported to `app/schemas/`), Preferences DataStore `1.1.7` (`study_timer_prefs.preferences_pb`)
+- **Fonts**: Bundled SIL OFL 1.1 static fonts (`STIX Two Text`, `Liberation Mono`, `Cantarell`, `Comfortaa`; licenses in `LICENSES/`)
 - **Async & Tests**: Kotlinx Coroutines `1.10.2`, JUnit `4.13.2`
 
 ## Opening & Building in Android Studio
 
-1. Open the project root in Android Studio. On the Fedora test host it is `/home/zakariae/TIMER-APP`. Install Android SDK Platform 35 and select a compatible Gradle JDK. Verification used Android Studio's bundled JBR 25.
+1. Open `/home/zakariae/TIMER-APP` in Android Studio (JDK 17+ / bundled JBR, Android SDK Platform 35 installed).
 2. Let Gradle sync using the bundled wrapper (`./gradlew`).
-3. Select the `app` run configuration and a target device (such as `Pixel_7_API_35`), then click **Run** or **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
+3. If no Android 15 emulator exists yet, open **Device Manager > Create Virtual Device**, choose **Pixel 7**, and pick a **Google APIs x86_64** system image for **Android 15 (API 35)**.
+4. Select the `app` run configuration and click **Run** or **Build > Build APK(s)**.
 
 ## Building & Testing from the Command Line
-
-Run from the repository root with your host JDK and Android SDK paths:
 
 ```bash
 JAVA_HOME="$HOME/Applications/android-studio/jbr" \
@@ -60,15 +51,11 @@ Artifacts produced:
 
 ## Running on Pixel 7 (Android 15, API 35, x86_64) Emulator
 
-If the AVD is missing, open **SDK Manager** and install **Android SDK Platform 35**, **Android SDK Build-Tools**, **Android SDK Platform-Tools**, and **Android Emulator**. In **Device Manager**, choose **Create Virtual Device**, select **Pixel 7**, and download the **Android 15 / API 35 Google APIs x86_64** system image. Name the profile `Pixel_7_API_35`.
-
-Start the profile in Device Manager or run this command from a terminal.
-
 ```bash
 "$HOME/Android/Sdk/emulator/emulator" -avd Pixel_7_API_35
 ```
 
-Use `adb devices -l` to find the emulator serial. Replace `emulator-5554` below if your device has a different serial. Run the install command from the project root.
+Check your connected device serial with `adb devices -l` (replace `emulator-5554` if yours differs), install with `-r` to preserve existing local data, and launch `MainActivity`:
 
 ```bash
 ADB="$HOME/Android/Sdk/platform-tools/adb"
@@ -81,7 +68,7 @@ ADB="$HOME/Android/Sdk/platform-tools/adb"
 
 - [`MY_LEARNING_TASK.md`](MY_LEARNING_TASK.md) — Self-contained guide to implement the reserved **Weekly Study-Goal Progress Calculator** (`domain/learning/WeeklyGoalProgressCalculator.kt`).
 - [`LEARNING_MAP.md`](LEARNING_MAP.md) — Package-by-package codebase map and data-flow walkthrough.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — Timer state machine, dual-clock recovery, Room/DataStore contracts, notification channels, and Companion/export design.
-- [`PRIVACY.md`](PRIVACY.md) — Exact local data storage, offline manifest/backup rules, export scope, and deletion semantics.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — Timer state machine, dual-clock recovery, Room/DataStore contracts, notification channels, and bounded overrides.
+- [`PRIVACY.md`](PRIVACY.md) — Stored fields/locations, offline manifest/backup rules, export scope, and deletion semantics.
 - [`TESTING.md`](TESTING.md) — Independent build and Pixel 7 API 35 emulator QA records.
 - [`CHANGELOG.md`](CHANGELOG.md) — Chronological milestone summary.

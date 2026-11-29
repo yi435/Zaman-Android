@@ -7,6 +7,9 @@ import com.studytimer.app.data.db.StudyTimerDatabase
 import com.studytimer.app.data.db.SubjectEntity
 import com.studytimer.app.data.os.ClockProvider
 import com.studytimer.app.data.prefs.UserPreferencesRepository
+import com.studytimer.app.domain.goals.SubjectStudyGoal
+import com.studytimer.app.domain.goals.SubjectStudyGoalValidationResult
+import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.StudySession
 import com.studytimer.app.domain.model.Subject
@@ -18,12 +21,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
 sealed interface SubjectMutationResult {
     data class Success(val subject: Subject) : SubjectMutationResult
     data class Error(val message: String) : SubjectMutationResult
+}
+
+sealed interface GoalMutationResult {
+    data class Success(val goal: SubjectStudyGoal) : GoalMutationResult
+    data class ValidationFailure(val invalid: SubjectStudyGoalValidationResult.Invalid) : GoalMutationResult
+    data class Error(val message: String) : GoalMutationResult
 }
 
 sealed interface SessionMutationResult {
@@ -49,6 +59,8 @@ class StudyHistoryRepository(
     }
 
     val lastSelectedSubjectIdFlow: Flow<String?> = preferences.lastSelectedSubjectIdFlow
+
+    val subjectGoalsFlow: Flow<List<SubjectStudyGoal>> = preferences.subjectGoalsFlow
 
     suspend fun addSubject(rawName: String): SubjectMutationResult = mutex.withLock {
         val nowWall = clockProvider.sample().wallClockMs
@@ -104,8 +116,11 @@ class StudyHistoryRepository(
         val deleted = database.withTransaction {
             database.subjectDao().deleteById(subjectId) > 0
         }
-        if (deleted && preferences.currentLastSelectedSubjectId() == subjectId) {
-            preferences.setLastSelectedSubjectId(null)
+        if (deleted) {
+            if (preferences.currentLastSelectedSubjectId() == subjectId) {
+                preferences.setLastSelectedSubjectId(null)
+            }
+            preferences.deleteSubjectGoalsForSubject(subjectId)
         }
         deleted
     }
@@ -214,5 +229,88 @@ class StudyHistoryRepository(
         database.withTransaction {
             database.studySessionDao().deleteById(sessionId) > 0
         }
+    }
+
+    suspend fun addSubjectGoal(
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): GoalMutationResult = mutex.withLock {
+        val nowWall = clockProvider.sample().wallClockMs
+        val subjects = database.subjectDao().getAll().map { it.toDomain() }
+        val existingGoals = preferences.currentSubjectGoals()
+        when (
+            val check = SubjectStudyGoalValidator.validate(
+                subjectId = subjectId,
+                hoursText = hoursText,
+                minutesText = minutesText,
+                subjects = subjects,
+                existingGoals = existingGoals,
+                nowWallMs = nowWall,
+                zoneId = zoneId,
+            )
+        ) {
+            is SubjectStudyGoalValidationResult.Invalid -> GoalMutationResult.ValidationFailure(check)
+            is SubjectStudyGoalValidationResult.Valid -> {
+                val startIso = Instant.ofEpochMilli(nowWall).atZone(zoneId).toLocalDate().toString()
+                val created = preferences.addSubjectGoal(
+                    subjectId = check.subjectId,
+                    targetDurationMinutes = check.targetDurationMinutes,
+                    startDateIso = startIso,
+                    createdAtWallMs = nowWall,
+                )
+                GoalMutationResult.Success(created)
+            }
+        }
+    }
+
+    suspend fun updateSubjectGoal(
+        goalId: String,
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): GoalMutationResult = mutex.withLock {
+        val nowWall = clockProvider.sample().wallClockMs
+        val subjects = database.subjectDao().getAll().map { it.toDomain() }
+        val existingGoals = preferences.currentSubjectGoals()
+        val existing = existingGoals.firstOrNull { it.id == goalId }
+            ?: return@withLock GoalMutationResult.Error("Study goal no longer exists.")
+        when (
+            val check = SubjectStudyGoalValidator.validate(
+                subjectId = subjectId,
+                hoursText = hoursText,
+                minutesText = minutesText,
+                subjects = subjects,
+                existingGoals = existingGoals,
+                editingGoalId = goalId,
+                nowWallMs = nowWall,
+                zoneId = zoneId,
+            )
+        ) {
+            is SubjectStudyGoalValidationResult.Invalid -> GoalMutationResult.ValidationFailure(check)
+            is SubjectStudyGoalValidationResult.Valid -> {
+                val ok = preferences.updateSubjectGoal(
+                    goalId = goalId,
+                    subjectId = check.subjectId,
+                    targetDurationMinutes = check.targetDurationMinutes,
+                )
+                if (ok) {
+                    GoalMutationResult.Success(
+                        existing.copy(
+                            subjectId = check.subjectId,
+                            targetDurationMinutes = check.targetDurationMinutes,
+                        )
+                    )
+                } else {
+                    GoalMutationResult.Error("Study goal no longer exists.")
+                }
+            }
+        }
+    }
+
+    suspend fun deleteSubjectGoal(goalId: String): Boolean = mutex.withLock {
+        preferences.deleteSubjectGoal(goalId)
     }
 }

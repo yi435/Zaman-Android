@@ -275,6 +275,7 @@ class TimerRepository(
         alarmScheduler.cancel()
         preferences.setLastSelectedSubjectId(null)
         preferences.setOneSessionOverride(null)
+        preferences.clearSubjectGoals()
         result
     }
 

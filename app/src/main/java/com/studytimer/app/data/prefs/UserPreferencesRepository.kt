@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.studytimer.app.domain.model.AccentPalette
+import com.studytimer.app.domain.goals.SubjectStudyGoal
+import com.studytimer.app.domain.goals.SubjectStudyGoalCodec
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.AppearanceSettings
@@ -92,6 +94,10 @@ class UserPreferencesRepository(
             hasCustomClockBackground = prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] ?: false,
             customClockBackgroundRevision = prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L,
         )
+    }
+
+    val subjectGoalsFlow: Flow<List<SubjectStudyGoal>> = dataStore.data.map { prefs ->
+        SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
     }
 
     val alertSettingsFlow: Flow<AlertSettings> = dataStore.data.map { prefs ->
@@ -315,6 +321,92 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun currentSubjectGoals(): List<SubjectStudyGoal> =
+        subjectGoalsFlow.first()
+
+    suspend fun addSubjectGoal(
+        subjectId: String,
+        targetDurationMinutes: Int,
+        startDateIso: String,
+        createdAtWallMs: Long,
+    ): SubjectStudyGoal {
+        val created = SubjectStudyGoal(
+            id = idGenerator(),
+            subjectId = subjectId,
+            targetDurationMinutes = targetDurationMinutes,
+            startDateIso = startDateIso,
+            createdAtWallMs = createdAtWallMs,
+        )
+        dataStore.edit { prefs ->
+            val current = SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
+            prefs[KEY_SUBJECT_GOALS] = SubjectStudyGoalCodec.encode(current + created)
+        }
+        return created
+    }
+
+    suspend fun updateSubjectGoal(
+        goalId: String,
+        subjectId: String,
+        targetDurationMinutes: Int,
+    ): Boolean {
+        var found = false
+        dataStore.edit { prefs ->
+            val current = SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
+            val updated = current.map { existing ->
+                if (existing.id == goalId) {
+                    found = true
+                    existing.copy(
+                        subjectId = subjectId,
+                        targetDurationMinutes = targetDurationMinutes,
+                    )
+                } else {
+                    existing
+                }
+            }
+            if (found) {
+                prefs[KEY_SUBJECT_GOALS] = SubjectStudyGoalCodec.encode(updated)
+            }
+        }
+        return found
+    }
+
+    suspend fun deleteSubjectGoal(goalId: String): Boolean {
+        var removed = false
+        dataStore.edit { prefs ->
+            val current = SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
+            val remaining = current.filterNot { it.id == goalId }
+            removed = remaining.size != current.size
+            if (removed) {
+                if (remaining.isEmpty()) {
+                    prefs.remove(KEY_SUBJECT_GOALS)
+                } else {
+                    prefs[KEY_SUBJECT_GOALS] = SubjectStudyGoalCodec.encode(remaining)
+                }
+            }
+        }
+        return removed
+    }
+
+    suspend fun deleteSubjectGoalsForSubject(subjectId: String) {
+        dataStore.edit { prefs ->
+            val current = SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
+            val remaining = current.filterNot { it.subjectId == subjectId }
+            if (remaining.size != current.size) {
+                if (remaining.isEmpty()) {
+                    prefs.remove(KEY_SUBJECT_GOALS)
+                } else {
+                    prefs[KEY_SUBJECT_GOALS] = SubjectStudyGoalCodec.encode(remaining)
+                }
+            }
+        }
+    }
+
+    suspend fun clearSubjectGoals() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_SUBJECT_GOALS)
+        }
+    }
+
     companion object {
         // Preserved Slice 1/2A Base Settings keys
         private val KEY_FOCUS_MINUTES = intPreferencesKey("focus_minutes")
@@ -347,5 +439,8 @@ class UserPreferencesRepository(
         private val KEY_CLOCK_BACKGROUND_STYLE = stringPreferencesKey("clock_background_style")
         private val KEY_HAS_CUSTOM_CLOCK_BACKGROUND = booleanPreferencesKey("has_custom_clock_background")
         private val KEY_CLOCK_BACKGROUND_REVISION = longPreferencesKey("clock_background_revision")
+
+        // Additive seven-day subject study goals key
+        private val KEY_SUBJECT_GOALS = stringPreferencesKey("subject_goals_v1")
     }
 }

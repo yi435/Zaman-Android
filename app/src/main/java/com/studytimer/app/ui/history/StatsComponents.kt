@@ -96,7 +96,7 @@ fun StatsSummarySection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Primary total card + transparent contribution breakdown
+        // Clean total card: plain study time for the selected range
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -105,77 +105,40 @@ fun StatsSummarySection(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${stats.range.label} Total",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.TextSecondary,
-                    )
-                    if (stats.range != StatsRange.THIS_WEEK) {
-                        Text(
-                            text = "This week: ${stats.thisWeekActualMinutes} min",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = StudyColors.TextMuted,
-                        )
-                    }
-                }
+                Text(
+                    text = stats.range.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudyColors.TextSecondary,
+                )
                 Text(
                     text = if (stats.totalDurationMs == 0L) "0m" else formatReadableDuration(stats.totalDurationMs),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 30.sp),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 32.sp),
                     color = StudyColors.FocusAccent,
-                )
-                val breakdownLine = if (stats.savedSessionCount == 0) {
-                    "No saved sessions in this period yet."
-                } else {
-                    val parts = buildList {
-                        add("${stats.savedSessionCount} saved")
-                        add("${stats.completedSessionCount} completed")
-                        if (stats.finishedEarlyCount > 0) add("${stats.finishedEarlyCount} early")
-                        if (stats.manualSessionCount > 0) add("${stats.manualSessionCount} manual")
-                    }
-                    "Total includes ${parts.joinToString(" • ")}. Completed count excludes early stops."
-                }
-                Text(
-                    text = breakdownLine,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StudyColors.TextSecondary,
                 )
             }
         }
 
-        // Secondary KPIs: Completed count & Average saved session duration
+        // Plain KPIs: saved Sessions count & Average duration
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             MetricTile(
-                label = "Completed",
-                value = stats.completedSessionCount.toString(),
-                subtitle = if (stats.finishedEarlyCount > 0) {
-                    "${stats.finishedEarlyCount} finished early"
-                } else {
-                    "of ${stats.savedSessionCount} saved"
-                },
+                label = "Sessions",
+                value = stats.savedSessionCount.toString(),
+                subtitle = null,
                 modifier = Modifier.weight(1f),
             )
             MetricTile(
-                label = "Avg Session",
+                label = "Average",
                 value = if (stats.savedSessionCount > 0) {
                     formatReadableDuration(stats.averageSessionDurationMs)
                 } else {
                     "—"
                 },
-                subtitle = if (stats.savedSessionCount > 0) {
-                    "across ${stats.savedSessionCount} saved"
-                } else {
-                    "no sessions"
-                },
+                subtitle = null,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -226,7 +189,7 @@ fun StatsSummarySection(
 private fun MetricTile(
     label: String,
     value: String,
-    subtitle: String,
+    subtitle: String?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -241,13 +204,15 @@ private fun MetricTile(
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = StudyColors.TextSecondary)
             Text(value, style = MaterialTheme.typography.headlineSmall, color = StudyColors.TextPrimary)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = StudyColors.TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

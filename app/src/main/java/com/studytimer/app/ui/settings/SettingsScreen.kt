@@ -824,7 +824,7 @@ fun SettingsScreen(
             title = { Text("Erase all study data?") },
             text = {
                 Text(
-                    "This permanently deletes all saved study sessions, subjects, pending completion drafts, recent subject selection, and resets any active or paused timer (cancelling pending alarms).\n\n" +
+                    "This permanently deletes all saved study sessions, subjects, 7-day study goals, pending completion drafts, recent subject selection, and resets any active or paused timer (cancelling pending alarms).\n\n" +
                         "Your appearance, alert preferences, base timer settings, and saved presets will be kept."
                 )
             },

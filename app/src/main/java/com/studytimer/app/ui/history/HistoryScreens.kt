@@ -64,7 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.StrokeCap
+import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
+import com.studytimer.app.domain.goals.SubjectStudyGoalProgress
+import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.data.repository.SubjectMutationResult
 import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.StudySession
@@ -87,6 +92,20 @@ fun StatsOverviewScreen(
     onOpenHistory: () -> Unit,
     onOpenSubjects: () -> Unit,
     onOpenPlanner: () -> Unit,
+    onAddSubjectGoal: (
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        onResult: (GoalMutationResult) -> Unit,
+    ) -> Unit,
+    onUpdateSubjectGoal: (
+        goalId: String,
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        onResult: (GoalMutationResult) -> Unit,
+    ) -> Unit,
+    onDeleteSubjectGoal: (goalId: String) -> Unit,
     onAddManualSession: (
         durationMinutesText: String,
         dateIso: String,
@@ -111,6 +130,9 @@ fun StatsOverviewScreen(
     var showManualEntry by remember { mutableStateOf(false) }
     var editingSession by remember { mutableStateOf<StudySession?>(null) }
     var deletingSession by remember { mutableStateOf<StudySession?>(null) }
+    var showCreateGoal by remember { mutableStateOf(false) }
+    var editingGoal by remember { mutableStateOf<SubjectStudyGoalProgress?>(null) }
+    var deletingGoal by remember { mutableStateOf<SubjectStudyGoalProgress?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -126,16 +148,50 @@ fun StatsOverviewScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Statistics",
+                    text = "Stats",
                     style = MaterialTheme.typography.headlineSmall,
                     color = StudyColors.TextPrimary,
                 )
                 OutlinedButton(
-                    onClick = onOpenPlanner,
+                    onClick = onOpenSubjects,
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text("Planner", maxLines = 1)
+                    Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Subjects (${uiState.subjects.size})", maxLines = 1)
+                }
+            }
+        }
+
+        item(key = "quick_actions") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = { showManualEntry = true },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Log a session", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (uiState.subjects.isEmpty()) {
+                            onOpenSubjects()
+                        } else {
+                            showCreateGoal = true
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Study Goal", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -154,6 +210,17 @@ fun StatsOverviewScreen(
             )
         }
 
+        item(key = "study_goals") {
+            StudyGoalsSectionCard(
+                goals = uiState.subjectGoals,
+                hasSubjects = uiState.subjects.isNotEmpty(),
+                onAddGoal = { showCreateGoal = true },
+                onOpenSubjects = onOpenSubjects,
+                onEditGoal = { editingGoal = it },
+                onDeleteGoal = { deletingGoal = it },
+            )
+        }
+
         item(key = "stats_charts") {
             StatsChartCard(stats = uiState.stats)
         }
@@ -163,84 +230,6 @@ fun StatsOverviewScreen(
                 items = uiState.stats.subjectBreakdown,
                 rangeLabel = uiState.selectedRange.label,
             )
-        }
-
-        item(key = "actions_row") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = { showManualEntry = true },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Manual Entry", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onOpenSubjects,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Subjects (${uiState.subjects.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-
-        item(key = "history_nav_card") {
-            Surface(
-                onClick = onOpenHistory,
-                shape = RoundedCornerShape(16.dp),
-                color = StudyColors.Surface,
-                border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = StudyColors.FocusAccent,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Session History",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = StudyColors.TextPrimary,
-                            )
-                            Text(
-                                text = if (uiState.sessions.isEmpty()) {
-                                    "View, edit, or manually add study sessions"
-                                } else {
-                                    "Browse, edit, or delete ${uiState.sessions.size} saved session(s)"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StudyColors.TextSecondary,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Open",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.FocusAccent,
-                    )
-                }
-            }
         }
 
         item(key = "recent_header") {
@@ -254,10 +243,8 @@ fun StatsOverviewScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = StudyColors.TextPrimary,
                 )
-                if (uiState.sessions.isNotEmpty()) {
-                    TextButton(onClick = onOpenHistory) {
-                        Text("See all", color = StudyColors.FocusAccent)
-                    }
+                TextButton(onClick = onOpenHistory) {
+                    Text("See all", color = StudyColors.FocusAccent)
                 }
             }
         }
@@ -266,8 +253,8 @@ fun StatsOverviewScreen(
             item(key = "empty_recent") {
                 EmptyStateCard(
                     title = "No saved sessions yet",
-                    message = "Complete a timer session on Focus or log one with Manual Entry.",
-                    actionLabel = "Log Manual Session",
+                    message = "Save a finished timer session or log one manually.",
+                    actionLabel = "Log a session",
                     onAction = { showManualEntry = true },
                 )
             }
@@ -279,6 +266,24 @@ fun StatsOverviewScreen(
                     onEdit = { editingSession = session },
                     onDelete = { deletingSession = session },
                 )
+            }
+        }
+
+        // Low-profile secondary tool link for the optional local Study Planner
+        item(key = "secondary_planner_link") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                TextButton(onClick = onOpenPlanner) {
+                    Text(
+                        text = "One-off Study Block Planner",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextMuted,
+                    )
+                }
             }
         }
     }
@@ -326,6 +331,70 @@ fun StatsOverviewScreen(
             onConfirm = {
                 onDeleteSession(target.id)
                 deletingSession = null
+            },
+        )
+    }
+
+    if (showCreateGoal) {
+        StudyGoalEditorSheet(
+            existingGoal = null,
+            subjects = uiState.subjects,
+            onDismiss = { showCreateGoal = false },
+            onSubmit = { subjectId, hoursText, minutesText, onResult ->
+                onAddSubjectGoal(subjectId, hoursText, minutesText) { res ->
+                    onResult(res)
+                    if (res is GoalMutationResult.Success) {
+                        showCreateGoal = false
+                    }
+                }
+            },
+        )
+    }
+
+    editingGoal?.let { target ->
+        StudyGoalEditorSheet(
+            existingGoal = target,
+            subjects = uiState.subjects,
+            onDismiss = { editingGoal = null },
+            onSubmit = { subjectId, hoursText, minutesText, onResult ->
+                onUpdateSubjectGoal(target.goal.id, subjectId, hoursText, minutesText) { res ->
+                    onResult(res)
+                    if (res is GoalMutationResult.Success) {
+                        editingGoal = null
+                    }
+                }
+            },
+        )
+    }
+
+    deletingGoal?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingGoal = null },
+            containerColor = StudyColors.Surface,
+            titleContentColor = StudyColors.TextPrimary,
+            textContentColor = StudyColors.TextSecondary,
+            title = { Text("Delete study goal?") },
+            text = {
+                Text("Remove the 7-day target for \"${target.subject.name}\"? Your saved study sessions remain intact.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSubjectGoal(target.goal.id)
+                        deletingGoal = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.DangerAccent,
+                        contentColor = StudyColors.OnDangerAccent,
+                    ),
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingGoal = null }) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
             },
         )
     }
@@ -401,7 +470,7 @@ fun SessionHistoryScreen(
                 EmptyStateCard(
                     title = "No saved sessions yet",
                     message = "Sessions saved from Focus or added manually will appear here in chronological order.",
-                    actionLabel = "Add Manual Session",
+                    actionLabel = "Log a session",
                     onAction = { showManualEntry = true },
                 )
             }
@@ -1433,5 +1502,370 @@ fun formatExactDateTimeRange(
         "${startZoned.format(EXACT_DATE_TIME_FORMATTER)} → ${endZoned.format(EXACT_TIME_FORMATTER)}"
     } else {
         "${startZoned.format(EXACT_DATE_TIME_FORMATTER)} → ${endZoned.format(EXACT_DATE_TIME_FORMATTER)}"
+    }
+}
+
+@Composable
+private fun StudyGoalsSectionCard(
+    goals: List<SubjectStudyGoalProgress>,
+    hasSubjects: Boolean,
+    onAddGoal: () -> Unit,
+    onOpenSubjects: () -> Unit,
+    onEditGoal: (SubjectStudyGoalProgress) -> Unit,
+    onDeleteGoal: (SubjectStudyGoalProgress) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = StudyColors.Surface,
+        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Study Goals (7 Days)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudyColors.TextPrimary,
+                )
+                TextButton(
+                    onClick = if (hasSubjects) onAddGoal else onOpenSubjects,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = if (hasSubjects) "+ Add" else "Add subject",
+                        color = StudyColors.FocusAccent,
+                    )
+                }
+            }
+
+            if (goals.isEmpty()) {
+                Text(
+                    text = if (hasSubjects) {
+                        "Set a 7-day hours/minutes target for any subject."
+                    } else {
+                        "Create a subject to set a 7-day study target."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                )
+            } else {
+                goals.forEach { item ->
+                    val statusText = when {
+                        item.isGoalMet -> "Goal met"
+                        item.remainingDurationMs > 0L -> "${formatReadableDuration(item.remainingDurationMs)} left"
+                        else -> "Goal met"
+                    }
+                    val windowMeta = if (item.isWindowExpired) {
+                        "${item.windowLabel} (from ${item.startedTimeLabel}) · Ended"
+                    } else {
+                        "${item.windowLabel} (from ${item.startedTimeLabel}) · ${item.daysRemaining}d left"
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = StudyColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(item.subject.colorHex))
+                                    )
+                                    Column {
+                                        Text(
+                                            text = item.subject.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = StudyColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = windowMeta,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = StudyColors.TextMuted,
+                                        )
+                                    }
+                                }
+                                Row {
+                                    IconButton(
+                                        onClick = { onEditGoal(item) },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit goal for ${item.subject.name}",
+                                            tint = StudyColors.TextSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteGoal(item) },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete goal for ${item.subject.name}",
+                                            tint = StudyColors.DangerAccent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { item.progressFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = if (item.isGoalMet) StudyColors.BreakAccent else StudyColors.FocusAccent,
+                                trackColor = StudyColors.SurfaceMuted,
+                                strokeCap = StrokeCap.Round,
+                                drawStopIndicator = {},
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${formatReadableDuration(item.loggedDurationMs)} / ${formatReadableDuration(item.targetDurationMs)}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = StudyColors.TextPrimary,
+                                )
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (item.isGoalMet) StudyColors.BreakAccent else StudyColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StudyGoalEditorSheet(
+    existingGoal: SubjectStudyGoalProgress?,
+    subjects: List<Subject>,
+    onDismiss: () -> Unit,
+    onSubmit: (
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        onResult: (GoalMutationResult) -> Unit,
+    ) -> Unit,
+) {
+    val isEdit = existingGoal != null
+    val initialMinutes = existingGoal?.goal?.targetDurationMinutes ?: 180
+    var selectedSubjectId by rememberSaveable(existingGoal?.goal?.id) {
+        mutableStateOf(existingGoal?.goal?.subjectId ?: subjects.firstOrNull()?.id)
+    }
+    var hoursText by rememberSaveable(existingGoal?.goal?.id) {
+        mutableStateOf((initialMinutes / 60).toString())
+    }
+    var minutesText by rememberSaveable(existingGoal?.goal?.id) {
+        mutableStateOf((initialMinutes % 60).toString())
+    }
+    var subjectError by remember { mutableStateOf<String?>(null) }
+    var durationError by remember { mutableStateOf<String?>(null) }
+
+    val zoneId = remember { ZoneId.systemDefault() }
+    val today = remember { LocalDate.now(zoneId) }
+    val windowFmt = remember { DateTimeFormatter.ofPattern("MMM d", Locale.US) }
+    val windowText = if (existingGoal != null) {
+        existingGoal.windowLabel
+    } else {
+        "${today.format(windowFmt)} – ${today.plusDays(SubjectStudyGoalValidator.WINDOW_DAYS - 1L).format(windowFmt)}"
+    }
+    val quickHourPresets = remember { listOf(1, 3, 5, 10) }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = StudyColors.Surface,
+        contentColor = StudyColors.TextPrimary,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = if (isEdit) "Edit 7-Day Goal" else "New 7-Day Goal",
+                style = MaterialTheme.typography.headlineSmall,
+                color = StudyColors.TextPrimary,
+            )
+            Text(
+                text = if (existingGoal != null) {
+                    "Window: ${existingGoal.windowLabel} (started ${existingGoal.startedTimeLabel}). Editing keeps the original start date and creation time."
+                } else {
+                    "Window: $windowText (7 local days). Counts saved sessions completed from now through day 7 (excludes drafts and earlier sessions)."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = StudyColors.TextSecondary,
+            )
+
+            Text(
+                text = "Subject",
+                style = MaterialTheme.typography.labelLarge,
+                color = StudyColors.TextSecondary,
+            )
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(subjects, key = { it.id }) { subject ->
+                    FilterChip(
+                        selected = selectedSubjectId == subject.id,
+                        onClick = {
+                            selectedSubjectId = subject.id
+                            subjectError = null
+                        },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(subject.colorHex))
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = subject.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 180.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+            subjectError?.let { err ->
+                Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+            }
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(quickHourPresets, key = { it }) { hrs ->
+                    FilterChip(
+                        selected = hoursText == hrs.toString() && (minutesText == "0" || minutesText.isBlank()),
+                        onClick = {
+                            hoursText = hrs.toString()
+                            minutesText = "0"
+                            durationError = null
+                        },
+                        label = { Text("${hrs}h") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = StudyColors.FocusAccentDim,
+                            selectedLabelColor = StudyColors.TextPrimary,
+                            containerColor = StudyColors.SurfaceElevated,
+                            labelColor = StudyColors.TextSecondary,
+                        ),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = hoursText,
+                    onValueChange = { hoursText = it.filter(Char::isDigit); durationError = null },
+                    label = { Text("Hours") },
+                    singleLine = true,
+                    isError = durationError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { minutesText = it.filter(Char::isDigit); durationError = null },
+                    label = { Text("Minutes (0–59)") },
+                    singleLine = true,
+                    isError = durationError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            durationError?.let { err ->
+                Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        onSubmit(selectedSubjectId, hoursText, minutesText) { result ->
+                            when (result) {
+                                is GoalMutationResult.Success -> Unit
+                                is GoalMutationResult.ValidationFailure -> {
+                                    subjectError = result.invalid.subjectError
+                                    durationError = result.invalid.durationError
+                                }
+                                is GoalMutationResult.Error -> {
+                                    durationError = result.message
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1.2f),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.FocusAccent,
+                        contentColor = StudyColors.OnFocusAccent,
+                    ),
+                ) {
+                    Text(if (isEdit) "Save Goal" else "Add Goal", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }

@@ -3,9 +3,13 @@ package com.studytimer.app.ui.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
 import com.studytimer.app.data.repository.StudyHistoryRepository
 import com.studytimer.app.data.repository.SubjectMutationResult
+import com.studytimer.app.domain.goals.SubjectStudyGoal
+import com.studytimer.app.domain.goals.SubjectStudyGoalCalculator
+import com.studytimer.app.domain.goals.SubjectStudyGoalProgress
 import com.studytimer.app.domain.learning.WeeklyGoalInput
 import com.studytimer.app.domain.learning.WeeklyGoalProgress
 import com.studytimer.app.domain.learning.WeeklyGoalProgressCalculator
@@ -40,6 +44,7 @@ data class HistoryUiState(
         nowWallMs = System.currentTimeMillis(),
         zoneId = ZoneId.systemDefault(),
     ),
+    val subjectGoals: List<SubjectStudyGoalProgress> = emptyList(),
     val weeklyGoalProgress: WeeklyGoalProgress = WeeklyGoalProgress.NotImplemented(0),
 )
 
@@ -51,17 +56,33 @@ class HistoryViewModel(
     private val selectedRangeFlow = MutableStateFlow(StatsRange.THIS_WEEK)
     private val clockContextFlow = MutableStateFlow(currentClockContext())
 
+    private val goalsAndRangeFlow = combine(
+        repository.subjectGoalsFlow,
+        selectedRangeFlow,
+        clockContextFlow,
+    ) { goals, range, clockCtx -> Triple(goals, range, clockCtx) }
+
     val uiState: StateFlow<HistoryUiState> = combine(
         repository.sessionsFlow,
         repository.subjectsFlow,
         repository.lastSelectedSubjectIdFlow,
-        selectedRangeFlow,
-        clockContextFlow,
-    ) { sessions, subjects, lastSubjectId, range, clockCtx ->
+        goalsAndRangeFlow,
+    ) { sessions, subjects, lastSubjectId, triple ->
+        val goals: List<SubjectStudyGoal> = triple.first
+        val range: StatsRange = triple.second
+        val clockCtx: ClockContext = triple.third
+
         val stats = StudyStatisticsCalculator.calculate(
             sessions = sessions,
             subjects = subjects,
             range = range,
+            nowWallMs = clockCtx.wallClockMs,
+            zoneId = clockCtx.zoneId,
+        )
+        val evaluatedGoals = SubjectStudyGoalCalculator.evaluate(
+            goals = goals,
+            sessions = sessions,
+            subjects = subjects,
             nowWallMs = clockCtx.wallClockMs,
             zoneId = clockCtx.zoneId,
         )
@@ -78,6 +99,7 @@ class HistoryViewModel(
             lastSelectedSubjectId = lastSubjectId,
             selectedRange = range,
             stats = stats,
+            subjectGoals = evaluatedGoals,
             weeklyGoalProgress = goalProgress,
         )
     }.stateIn(
@@ -121,6 +143,39 @@ class HistoryViewModel(
     fun deleteSubject(subjectId: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteSubject(subjectId)
+            onDone()
+        }
+    }
+
+    fun addSubjectGoal(
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        onResult: (GoalMutationResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            refreshClockContext()
+            onResult(repository.addSubjectGoal(subjectId, hoursText, minutesText))
+        }
+    }
+
+    fun updateSubjectGoal(
+        goalId: String,
+        subjectId: String?,
+        hoursText: String,
+        minutesText: String,
+        onResult: (GoalMutationResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            refreshClockContext()
+            onResult(repository.updateSubjectGoal(goalId, subjectId, hoursText, minutesText))
+        }
+    }
+
+    fun deleteSubjectGoal(goalId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            refreshClockContext()
+            repository.deleteSubjectGoal(goalId)
             onDone()
         }
     }
