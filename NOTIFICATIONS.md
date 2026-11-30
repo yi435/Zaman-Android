@@ -51,4 +51,15 @@ Existing built-in and custom completion channels are **never** deleted or modifi
 |---|---|---|
 | Unit tests (`OngoingTimerAndPipTest`, `TimerEngineTest`, `ZamanBackupCodecTest`, `AlertModelsTest`) | Verified (JVM) | Covers ongoing channel isolation, action visibility per phase/status, OS chronometer base math, stale-target rejection for Pause/Resume/Finish, quiet Finish draft creation, PiP & Start-in-Full-Screen rules, and portable backup compatibility |
 | Debug APK build & manifest audit (`assembleDebug` + `aapt2`) | Verified | `supportsPictureInPicture=true`, non-exported `TimerNotificationActionReceiver`, zero `FOREGROUND_SERVICE` / `SYSTEM_ALERT_WINDOW` / `INTERNET` permissions |
-| Live Pixel 7 API 35 emulator / physical Android phone QA | Pending lead QA | Lead will record live notification shade, action tap, quiet Finish, and PiP transition evidence after emulator verification |
+| Notification permission denied | Verified on Pixel 7, API 35 | Countdown ran, paused, and finished without an ongoing card. Timer configuration stayed hidden while running or paused. |
+| Native PiP | Verified on Pixel 7, API 35 | Starting with the full-screen setting enabled opened the clock. Pressing Home pinned the running Focus timer. |
+| Pause, Resume, Finish | Verified on Pixel 7, API 35 | Tapping the actual notification shade buttons paused and resumed the same timer. Finish stopped it, created one draft, and removed the ongoing card. |
+| Natural Countdown completion | Verified on Pixel 7, API 35 | With inexact alarms and automatic breaks enabled, the system showed a completion card and updated the separate ongoing card to the running break. |
+| Physical playback, OEM power restrictions, and API 26–34 | Unverified on a physical phone | The headless emulator verifies notifications and actions. Speaker loudness, vibration, Do Not Disturb, and alarm delivery during long sleep depend on Android and device settings. |
+
+## 6. Quick phone check
+
+1. In **Settings**, enable notifications and **Start sessions in Full Screen**.
+2. Start a timer and press Home to open the floating clock. Expand the **Active Timer** card in the notification shade to reveal its actions.
+3. Tap **Pause**, then **Resume**. Tap **Finish** and confirm the card disappears and one new session appears under **Drafts**.
+4. To test the completion sound, run a short Countdown to zero with the desired sound selected. **Finish** saves a quiet draft and skips the natural completion sound.
