@@ -19,8 +19,10 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:exported="true"
             android:launchMode="singleTop"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.StudyTimer">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -30,6 +32,10 @@
 
         <receiver
             android:name=".data.os.TimerAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.os.TimerNotificationActionReceiver"
             android:exported="false" />
 
         <receiver

@@ -70,6 +70,8 @@ data class AppearanceSettings(
     val clockBackgroundStyle: ClockBackgroundStyle = ClockBackgroundStyle.WARM_INK,
     val hasCustomClockBackground: Boolean = false,
     val customClockBackgroundRevision: Long = 0L,
+    val pipOnHomeFromFullScreenEnabled: Boolean = true,
+    val startInFullScreenEnabled: Boolean = false,
 )
 
 fun resolveEffectiveClockBackground(
@@ -146,3 +148,26 @@ fun computeScaledBitmapDimensions(
     val h = (rawHeight * scale).toInt().coerceAtLeast(1)
     return w to h
 }
+
+/**
+ * Pure decision rule for native Android Picture-in-Picture when pressing Home from Full Screen.
+ * Enters PiP strictly when enabled, supported by the device, currently viewing the full-screen
+ * clock, and the timer is RUNNING or PAUSED (never while IDLE).
+ */
+fun shouldEnterPipOnUserLeave(
+    pipEnabled: Boolean,
+    isFullScreenClock: Boolean,
+    timerStatus: TimerStatus,
+    deviceSupportsPip: Boolean,
+): Boolean =
+    pipEnabled &&
+        deviceSupportsPip &&
+        isFullScreenClock &&
+        (timerStatus == TimerStatus.RUNNING || timerStatus == TimerStatus.PAUSED)
+
+/**
+ * Pure decision rule for opt-in auto-entering the in-app Full-Screen Clock on explicit Start
+ * across Focus, Pomodoro, and Countdown modes.
+ */
+fun shouldEnterFullScreenOnExplicitStart(startInFullScreenEnabled: Boolean): Boolean =
+    startInFullScreenEnabled

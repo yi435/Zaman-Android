@@ -128,6 +128,18 @@ class SettingsViewModel(
         }
     }
 
+    fun setPipOnHomeFromFullScreen(enabled: Boolean) {
+        viewModelScope.launch {
+            timerRepository.setPipOnHomeFromFullScreen(enabled)
+        }
+    }
+
+    fun setStartInFullScreen(enabled: Boolean) {
+        viewModelScope.launch {
+            timerRepository.setStartInFullScreen(enabled)
+        }
+    }
+
     fun setCompletionSound(sound: CompletionSound) {
         soundImportStatusFlow.value = DataOperationStatus.Idle
         viewModelScope.launch {

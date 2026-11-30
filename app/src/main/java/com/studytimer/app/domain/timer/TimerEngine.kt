@@ -16,7 +16,9 @@ import java.util.UUID
 sealed interface TimerCommand {
     data object Start : TimerCommand
     data object Pause : TimerCommand
+    data class PauseTargeted(val expectedTarget: TimerActionTarget) : TimerCommand
     data object Resume : TimerCommand
+    data class ResumeTargeted(val expectedTarget: TimerActionTarget) : TimerCommand
     data object Reset : TimerCommand
     data object FinishEarly : TimerCommand
     data class FinishStudy(val expectedTarget: TimerActionTarget) : TimerCommand
@@ -249,7 +251,21 @@ class TimerEngine(
     ): EngineResult = when (command) {
         TimerCommand.Start -> handleStart(state, sample, policy)
         TimerCommand.Pause -> handlePause(state, sample, policy, postSessionFallbackPolicy)
+        is TimerCommand.PauseTargeted -> {
+            if (state.status == TimerStatus.RUNNING && command.expectedTarget.matches(state)) {
+                handlePause(state, sample, policy, postSessionFallbackPolicy)
+            } else {
+                EngineResult(state, emptyList())
+            }
+        }
         TimerCommand.Resume -> handleResume(state, sample, policy, postSessionFallbackPolicy)
+        is TimerCommand.ResumeTargeted -> {
+            if (state.status == TimerStatus.PAUSED && command.expectedTarget.matches(state)) {
+                handleResume(state, sample, policy, postSessionFallbackPolicy)
+            } else {
+                EngineResult(state, emptyList())
+            }
+        }
         TimerCommand.Reset -> handleReset(state, postSessionFallbackPolicy)
         TimerCommand.FinishEarly -> handleFinishEarly(state, sample, policy, postSessionFallbackPolicy)
         is TimerCommand.FinishStudy -> handleFinishStudy(state, command.expectedTarget, sample, policy, postSessionFallbackPolicy)

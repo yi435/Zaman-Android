@@ -1,7 +1,12 @@
 package com.studytimer.app
 
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -9,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,14 +31,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.AppearanceSettings
+import com.studytimer.app.domain.model.shouldEnterPipOnUserLeave
 import com.studytimer.app.domain.model.shouldKeepScreenOn
 import com.studytimer.app.ui.navigation.StudyTimerApp
 import com.studytimer.app.ui.theme.StudyTimerTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var pipEligible by mutableStateOf(false)
+    private var isInPipMode by mutableStateOf(false)
+    private var deviceSupportsPip: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deviceSupportsPip = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        isInPipMode = isInPictureInPictureMode
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -44,6 +58,27 @@ class MainActivity : ComponentActivity() {
             val activeTimerState by app.timerRepository.activeTimerStateFlow
                 .collectAsStateWithLifecycle(initialValue = ActiveTimerState.initial())
             var isFullScreenClock by rememberSaveable { mutableStateOf(false) }
+
+            val canEnterPip = shouldEnterPipOnUserLeave(
+                pipEnabled = appearance.pipOnHomeFromFullScreenEnabled,
+                isFullScreenClock = isFullScreenClock,
+                timerStatus = activeTimerState.status,
+                deviceSupportsPip = deviceSupportsPip,
+            )
+
+            LaunchedEffect(canEnterPip, deviceSupportsPip) {
+                pipEligible = canEnterPip
+                if (deviceSupportsPip) {
+                    runCatching {
+                        val builder = PictureInPictureParams.Builder()
+                            .setAspectRatio(Rational(16, 9))
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            builder.setAutoEnterEnabled(canEnterPip)
+                        }
+                        setPictureInPictureParams(builder.build())
+                    }
+                }
+            }
 
             val systemDark = isSystemInDarkTheme()
             val isDark = appearance.themeMode.resolvesToDark(systemDark)
@@ -63,11 +98,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            DisposableEffect(isFullScreenClock) {
+            DisposableEffect(isFullScreenClock, isInPipMode) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (isFullScreenClock) {
+                if (isFullScreenClock || isInPipMode) {
                     controller.hide(WindowInsetsCompat.Type.systemBars())
                 } else {
                     controller.show(WindowInsetsCompat.Type.systemBars())
@@ -93,7 +128,7 @@ class MainActivity : ComponentActivity() {
             val keepAwake = shouldKeepScreenOn(
                 keepScreenOnEnabled = appearance.keepScreenOnWhileRunning,
                 timerStatus = activeTimerState.status,
-                isUiForegrounded = isForegrounded,
+                isUiForegrounded = isForegrounded || isInPipMode,
             )
 
             DisposableEffect(keepAwake) {
@@ -117,14 +152,37 @@ class MainActivity : ComponentActivity() {
                     weeklyGoalCalculator = app.weeklyGoalProgressCalculator,
                     studyCompanionProvider = app.studyCompanionProvider,
                     isFullScreenClock = isFullScreenClock,
+                    isInPipMode = isInPipMode,
+                    startInFullScreenEnabled = appearance.startInFullScreenEnabled,
                     onFullScreenClockChange = { isFullScreenClock = it },
                 )
             }
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pipEligible && deviceSupportsPip && !isInPictureInPictureMode) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipMode = isInPictureInPictureMode
+    }
+
     override fun onResume() {
         super.onResume()
+        isInPipMode = isInPictureInPictureMode
         val app = application as StudyTimerApplication
         lifecycleScope.launch {
             app.timerRepository.reconcile()

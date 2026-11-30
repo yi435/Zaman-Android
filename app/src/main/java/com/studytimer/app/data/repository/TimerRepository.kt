@@ -19,6 +19,7 @@ import com.studytimer.app.data.prefs.UserPreferencesRepository
 import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.StudySession
+import com.studytimer.app.domain.model.OngoingNotificationAction
 import com.studytimer.app.domain.model.TimerMode
 import android.content.Context
 import com.studytimer.app.data.os.ClockBackgroundStorage
@@ -136,6 +137,20 @@ class TimerRepository(
     suspend fun reset() = execute(TimerCommand.Reset)
     suspend fun finishEarly() {
         execute(TimerCommand.FinishEarly)
+    }
+
+    suspend fun handleNotificationAction(
+        action: OngoingNotificationAction,
+        expectedTarget: TimerActionTarget,
+    ) {
+        // Reconcile elapsed countdowns first so a notification tap after natural completion
+        // never alters the transitioned phase or drops the natural completion.
+        execute(TimerCommand.Reconcile)
+        when (action) {
+            OngoingNotificationAction.PAUSE -> execute(TimerCommand.PauseTargeted(expectedTarget))
+            OngoingNotificationAction.RESUME -> execute(TimerCommand.ResumeTargeted(expectedTarget))
+            OngoingNotificationAction.FINISH -> execute(TimerCommand.FinishStudy(expectedTarget))
+        }
     }
 
     suspend fun finishStudy(expectedTarget: TimerActionTarget) {
@@ -291,6 +306,14 @@ class TimerRepository(
 
     suspend fun setAccentPalette(palette: com.studytimer.app.domain.model.AccentPalette) {
         preferences.setAccentPalette(palette)
+    }
+
+    suspend fun setPipOnHomeFromFullScreen(enabled: Boolean) {
+        preferences.setPipOnHomeFromFullScreen(enabled)
+    }
+
+    suspend fun setStartInFullScreen(enabled: Boolean) {
+        preferences.setStartInFullScreen(enabled)
     }
 
     suspend fun setKeepScreenOnWhileRunning(enabled: Boolean) {
@@ -597,6 +620,7 @@ class TimerRepository(
                         }
                     }
                     alarmScheduler.cancel()
+                    notifier.clearOngoingTimerNotification()
                 }
 
                 override suspend fun swapStagedPhoto() {
@@ -723,6 +747,7 @@ class TimerRepository(
             )
         }
         alarmScheduler.cancel()
+        notifier.clearOngoingTimerNotification()
         preferences.setLastSelectedSubjectId(null)
         preferences.setOneSessionOverride(null)
         preferences.clearSubjectGoals()
@@ -821,6 +846,7 @@ class TimerRepository(
         var nextOverrideToPersist: OneSessionOverride? = snapshot.oneSessionOverride
         var overrideChanged = false
         var createdDraftId: String? = null
+        var committedState: ActiveTimerState? = null
 
         val effects = database.withTransaction {
             val current = database.activeTimerDao().get()?.toDomain()
@@ -833,6 +859,7 @@ class TimerRepository(
                 currentOverride = snapshot.oneSessionOverride,
             )
             database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(result.state))
+            committedState = result.state
             var anyDraftInserted = false
             result.effects.forEach { effect ->
                 if (effect is EngineEffect.PersistDraft) {
@@ -889,6 +916,9 @@ class TimerRepository(
 
                 is EngineEffect.PersistDraft -> Unit // Already committed inside the Room transaction.
             }
+        }
+        committedState?.let { finalState ->
+            notifier.syncOngoingTimerNotification(state = finalState, sample = sample)
         }
         createdDraftId
     }

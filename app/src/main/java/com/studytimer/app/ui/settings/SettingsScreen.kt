@@ -136,6 +136,8 @@ fun SettingsScreen(
     onUpdateGlobalAutoTransitions: (autoStartBreak: Boolean, autoStartNextFocus: Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAccentPalette: (AccentPalette) -> Unit,
+    onSetPipOnHomeFromFullScreen: (Boolean) -> Unit,
+    onSetStartInFullScreen: (Boolean) -> Unit,
     onSetCompletionSound: (CompletionSound) -> Unit,
     onSetCompletionVibration: (Boolean) -> Unit,
     onImportCustomSound: (Context, Uri, (String) -> Unit) -> Unit,
@@ -643,6 +645,28 @@ fun SettingsScreen(
                         )
                     }
                 }
+                HorizontalDivider(color = StudyColors.BorderSubtle)
+                val deviceSupportsPip = remember(context) {
+                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                }
+                SettingsToggleRow(
+                    title = "Start sessions in Full Screen",
+                    subtitle = "Automatically open the full-screen clock when tapping Start in Focus, Pomodoro, or Countdown.",
+                    checked = appearance.startInFullScreenEnabled,
+                    onCheckedChange = onSetStartInFullScreen,
+                )
+                SettingsToggleRow(
+                    title = "Picture-in-Picture from Full Screen",
+                    subtitle = if (deviceSupportsPip) {
+                        "Show a compact floating timer when pressing Home from an active or paused full-screen clock."
+                    } else {
+                        "Picture-in-Picture is not supported on this device."
+                    },
+                    checked = deviceSupportsPip && appearance.pipOnHomeFromFullScreenEnabled,
+                    onCheckedChange = { enabled ->
+                        if (deviceSupportsPip) onSetPipOnHomeFromFullScreen(enabled)
+                    },
+                )
                 Text(
                     text = "Timer durations & presets live on Focus. Clock font, background, and Keep screen on live in Full Screen.",
                     style = MaterialTheme.typography.bodyMedium,

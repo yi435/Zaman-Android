@@ -29,6 +29,7 @@ import androidx.navigation.compose.rememberNavController
 import com.studytimer.app.data.repository.StudyHistoryRepository
 import com.studytimer.app.data.repository.TimerRepository
 import com.studytimer.app.domain.companion.StudyCompanionProvider
+import com.studytimer.app.domain.model.shouldEnterFullScreenOnExplicitStart
 import com.studytimer.app.domain.learning.WeeklyGoalProgressCalculator
 import com.studytimer.app.ui.companion.CompanionScreen
 import com.studytimer.app.ui.companion.CompanionViewModel
@@ -68,6 +69,8 @@ fun StudyTimerApp(
     weeklyGoalCalculator: WeeklyGoalProgressCalculator,
     studyCompanionProvider: StudyCompanionProvider,
     isFullScreenClock: Boolean,
+    isInPipMode: Boolean = false,
+    startInFullScreenEnabled: Boolean = false,
     onFullScreenClockChange: (Boolean) -> Unit,
 ) {
     val navController = rememberNavController()
@@ -115,7 +118,7 @@ fun StudyTimerApp(
         }
     }
 
-    val activeFullScreen = isFullScreenClock && currentRoute == AppDestination.FOCUS.route
+    val activeFullScreen = (isFullScreenClock && currentRoute == AppDestination.FOCUS.route) || isInPipMode
     BackHandler(enabled = activeFullScreen) {
         onFullScreenClockChange(false)
     }
@@ -164,8 +167,14 @@ fun StudyTimerApp(
                 FocusScreen(
                     uiState = focusUiState,
                     isFullScreen = activeFullScreen,
+                    isInPipMode = isInPipMode,
                     onToggleFullScreen = onFullScreenClockChange,
-                    onStart = focusViewModel::onStart,
+                    onStart = {
+                        focusViewModel.onStart()
+                        if (shouldEnterFullScreenOnExplicitStart(startInFullScreenEnabled)) {
+                            onFullScreenClockChange(true)
+                        }
+                    },
                     onPause = focusViewModel::onPause,
                     onResume = focusViewModel::onResume,
                     onReset = focusViewModel::onReset,
@@ -258,6 +267,8 @@ fun StudyTimerApp(
                     onUpdateGlobalAutoTransitions = settingsViewModel::updateGlobalAutoTransitions,
                     onSetThemeMode = settingsViewModel::setThemeMode,
                     onSetAccentPalette = settingsViewModel::setAccentPalette,
+                    onSetPipOnHomeFromFullScreen = settingsViewModel::setPipOnHomeFromFullScreen,
+                    onSetStartInFullScreen = settingsViewModel::setStartInFullScreen,
                     onSetCompletionSound = settingsViewModel::setCompletionSound,
                     onSetCompletionVibration = settingsViewModel::setCompletionVibration,
                     onImportCustomSound = settingsViewModel::importCustomSound,

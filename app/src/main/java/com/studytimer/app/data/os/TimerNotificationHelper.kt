@@ -20,6 +20,10 @@ import com.studytimer.app.domain.model.AlertChannelResolver
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.NotificationChannelSpec
+import com.studytimer.app.domain.model.ActiveTimerState
+import com.studytimer.app.domain.model.ClockSample
+import com.studytimer.app.domain.model.OngoingNotificationAction
+import com.studytimer.app.domain.model.OngoingTimerNotificationResolver
 import com.studytimer.app.domain.model.TimerPhase
 
 interface TimerNotifier {
@@ -31,6 +35,8 @@ interface TimerNotifier {
         completionId: String,
         alertSettings: AlertSettings = AlertSettings(),
     )
+    fun syncOngoingTimerNotification(state: ActiveTimerState, sample: ClockSample) {}
+    fun clearOngoingTimerNotification() {}
 }
 
 class TimerNotificationHelper(private val context: Context) : TimerNotifier {
@@ -176,5 +182,122 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         CompletionSound.GENTLE_CHIME, CompletionSound.SOFT_BELL ->
             AlertChannelResolver.bundledSoundUriString(context.packageName, sound)?.let(Uri::parse)
         CompletionSound.CUSTOM, CompletionSound.SILENT -> null
+    }
+
+    private fun ensureOngoingChannel() {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(AlertChannelResolver.ONGOING_TIMER_CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            AlertChannelResolver.ONGOING_TIMER_CHANNEL_ID,
+            "Active Timer",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Quiet ongoing status and quick Pause/Resume/Finish controls for an active timer."
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    override fun clearOngoingTimerNotification() {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(ONGOING_NOTIFICATION_TAG, ONGOING_NOTIFICATION_ID)
+        }
+    }
+
+    override fun syncOngoingTimerNotification(state: ActiveTimerState, sample: ClockSample) {
+        val spec = OngoingTimerNotificationResolver.resolve(state, sample)
+        if (spec == null) {
+            clearOngoingTimerNotification()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                clearOngoingTimerNotification()
+                return
+            }
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            clearOngoingTimerNotification()
+            return
+        }
+
+        ensureOngoingChannel()
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            2003,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = NotificationCompat.Builder(context, AlertChannelResolver.ONGOING_TIMER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(spec.title)
+            .setContentText(spec.statusText)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(contentIntent)
+
+        if (spec.useChronometer) {
+            builder
+                .setUsesChronometer(true)
+                .setChronometerCountDown(spec.chronometerCountDown)
+                .setWhen(spec.chronometerBaseWallMs)
+                .setShowWhen(true)
+        } else {
+            builder
+                .setUsesChronometer(false)
+                .setShowWhen(false)
+        }
+
+        spec.actions.forEach { action ->
+            val (label, reqCode) = when (action) {
+                OngoingNotificationAction.PAUSE -> "Pause" to 2101
+                OngoingNotificationAction.RESUME -> "Resume" to 2102
+                OngoingNotificationAction.FINISH -> "Finish" to 2103
+            }
+            val actionIntent = Intent(context, TimerNotificationActionReceiver::class.java).apply {
+                this.action = TimerNotificationActionReceiver.ACTION_TIMER_NOTIFICATION_ACTION
+                data = Uri.parse(
+                    OngoingTimerNotificationResolver.actionDataUriString(action, spec.target)
+                )
+                putExtra(TimerNotificationActionReceiver.EXTRA_ACTION, action.name)
+                putExtra(TimerNotificationActionReceiver.EXTRA_MODE, spec.target.mode.name)
+                putExtra(TimerNotificationActionReceiver.EXTRA_PHASE, spec.target.phase.name)
+                putExtra(TimerNotificationActionReceiver.EXTRA_GENERATION, spec.target.generation)
+                putExtra(TimerNotificationActionReceiver.EXTRA_SEGMENT_ID, spec.target.segmentId)
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                actionIntent,
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, label, pending)
+        }
+
+        try {
+            NotificationManagerCompat.from(context).notify(ONGOING_NOTIFICATION_TAG, ONGOING_NOTIFICATION_ID, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently: never interrupt active timer persistence or alarms.
+        }
+    }
+
+    companion object {
+        const val ONGOING_NOTIFICATION_TAG = "zaman_ongoing_timer"
+        const val ONGOING_NOTIFICATION_ID = 2002
     }
 }

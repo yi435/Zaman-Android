@@ -45,6 +45,7 @@ data class NotificationChannelSpec(
  */
 object AlertChannelResolver {
     const val DEFAULT_CHANNEL_ID = "timer_completions"
+    const val ONGOING_TIMER_CHANNEL_ID = "timer_ongoing_status"
 
     fun customChannelId(revision: Long, vibrationEnabled: Boolean): String =
         if (vibrationEnabled) {

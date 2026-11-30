@@ -101,6 +101,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -124,6 +125,7 @@ import com.studytimer.app.domain.model.PomodoroPreset
 import com.studytimer.app.domain.model.PomodoroTiming
 import com.studytimer.app.domain.model.TimerStatus
 import com.studytimer.app.domain.timer.TimerActionTarget
+import com.studytimer.app.domain.timer.TimerDisplayState
 import com.studytimer.app.domain.validation.CountdownPresetValidationResult
 import com.studytimer.app.domain.validation.PomodoroPresetValidationResult
 import com.studytimer.app.ui.theme.StudyColors
@@ -141,6 +143,7 @@ import java.util.Locale
 fun FocusScreen(
     uiState: FocusUiState,
     isFullScreen: Boolean,
+    isInPipMode: Boolean = false,
     onToggleFullScreen: (Boolean) -> Unit,
     onStart: () -> Unit,
     onPause: () -> Unit,
@@ -247,9 +250,36 @@ fun FocusScreen(
     var deletingCountdownPreset by remember { mutableStateOf<CountdownPreset?>(null) }
 
     val isCompactWidth = LocalConfiguration.current.screenWidthDp < 360
+    val isTimerActive = display.status != TimerStatus.IDLE
     val appearance = uiState.appearance
     val formattedTime = formatDuration(display.displayMs, countUp = isCountUpDisplay)
     val clockFontFamily = clockFontFamilyFor(appearance.clockFontStyle)
+
+    LaunchedEffect(isTimerActive) {
+        if (isTimerActive) {
+            showInlinePomodoroSheet = false
+            showInlineCountdownSheet = false
+            showCreatePomodoroPreset = false
+            editingPomodoroPreset = null
+            deletingPomodoroPreset = null
+            showCreateCountdownPreset = false
+            editingCountdownPreset = null
+            deletingCountdownPreset = null
+        }
+    }
+
+    if (isInPipMode) {
+        PipClockView(
+            formattedTime = formattedTime,
+            display = display,
+            isBreakPhase = isBreakPhase,
+            isOpenEndedBreak = isOpenEndedBreak,
+            clockFontStyle = appearance.clockFontStyle,
+            clockFontFamily = clockFontFamily,
+            accent = accent,
+        )
+        return
+    }
 
     if (isFullScreen) {
         FullScreenClockView(
@@ -365,7 +395,7 @@ fun FocusScreen(
                 }
 
                 // Authoritative Reading Room Clock Numerals (tappable in Pomodoro/Countdown to edit inline)
-                val canTapClockToEdit = display.mode != TimerMode.STOPWATCH
+                val canTapClockToEdit = display.mode != TimerMode.STOPWATCH && !isTimerActive
                 val clockModifier = if (canTapClockToEdit) {
                     Modifier
                         .clip(RoundedCornerShape(16.dp))
@@ -373,9 +403,9 @@ fun FocusScreen(
                             role = Role.Button,
                             onClickLabel = "Edit timer durations",
                             onClick = {
-                                if (display.mode == TimerMode.POMODORO) {
+                                if (!isTimerActive && display.mode == TimerMode.POMODORO) {
                                     showInlinePomodoroSheet = true
-                                } else if (display.mode == TimerMode.CUSTOM_COUNTDOWN) {
+                                } else if (!isTimerActive && display.mode == TimerMode.CUSTOM_COUNTDOWN) {
                                     showInlineCountdownSheet = true
                                 }
                             },
@@ -423,8 +453,8 @@ fun FocusScreen(
                     )
                 }
 
-                // Inline editable duration pill directly on Pomodoro / Countdown screens
-                if (display.mode == TimerMode.POMODORO) {
+                // Inline editable duration pill directly on Pomodoro / Countdown screens (hidden while RUNNING/PAUSED)
+                if (!isTimerActive && display.mode == TimerMode.POMODORO) {
                     Spacer(modifier = Modifier.height(18.dp))
                     val cfg = uiState.effectiveConfig
                     val sourceTag = when {
@@ -439,7 +469,7 @@ fun FocusScreen(
                         onEditClick = { showInlinePomodoroSheet = true },
                         onClearOverride = onClearOneSessionOverride,
                     )
-                } else if (display.mode == TimerMode.CUSTOM_COUNTDOWN) {
+                } else if (!isTimerActive && display.mode == TimerMode.CUSTOM_COUNTDOWN) {
                     Spacer(modifier = Modifier.height(18.dp))
                     val sourceTag = when {
                         uiState.hasOneSessionOverride -> "This session"
@@ -798,6 +828,68 @@ private fun FullScreenEntryButton(
                 style = MaterialTheme.typography.labelLarge,
                 color = StudyColors.TextPrimary,
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PipClockView(
+    formattedTime: String,
+    display: TimerDisplayState,
+    isBreakPhase: Boolean,
+    isOpenEndedBreak: Boolean,
+    clockFontStyle: ClockFontStyle,
+    clockFontFamily: FontFamily,
+    accent: Color,
+) {
+    val phaseLabel = when {
+        isOpenEndedBreak -> "Break"
+        display.mode == TimerMode.STOPWATCH -> "Focus"
+        display.phase == TimerPhase.FOCUS -> "Pomodoro"
+        display.phase == TimerPhase.SHORT_BREAK -> "Short Break"
+        display.phase == TimerPhase.LONG_BREAK -> "Long Break"
+        else -> "Countdown"
+    }
+    val statusSuffix = if (display.status == TimerStatus.PAUSED) " · Paused" else ""
+    val pipSizeSp = when {
+        formattedTime.length <= 5 -> 36
+        formattedTime.length <= 7 -> 30
+        else -> 26
+    } - if (clockFontStyle == ClockFontStyle.PRECISION_MONO) 2 else 0
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudyColors.Canvas)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "$phaseLabel$statusSuffix",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isBreakPhase) StudyColors.BreakAccent else accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = formattedTime,
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontFamily = clockFontFamily,
+                    fontSize = pipSizeSp.sp,
+                    lineHeight = (pipSizeSp + 4).sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (isBreakPhase) StudyColors.BreakAccent else StudyColors.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.semantics {
+                    contentDescription = "Picture-in-Picture timer $formattedTime"
+                },
             )
         }
     }
@@ -2212,38 +2304,15 @@ private fun InlinePomodoroEditorSheet(
                     )
                 }
             }
-            item(key = "scope_new_preset") {
-                FilterChip(
-                    selected = scope == InlineEditScope.SAVE_AS_NEW_PRESET,
-                    onClick = { scope = InlineEditScope.SAVE_AS_NEW_PRESET; errorMessage = null },
-                    label = { Text("New Preset") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = StudyColors.FocusAccentDim,
-                        selectedLabelColor = StudyColors.TextPrimary,
-                        containerColor = StudyColors.SurfaceElevated,
-                        labelColor = StudyColors.TextSecondary,
-                    ),
-                )
-            }
         }
 
         val scopeExplanation = when (scope) {
             InlineEditScope.ONE_SESSION_ONLY -> "Applies to this Pomodoro focus and its immediate break, then reverts to your saved timing."
             InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default Pomodoro timing."
             InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites Pomodoro preset \"${uiState.activePomodoroPresetName ?: ""}\"."
-            InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
+            InlineEditScope.SAVE_AS_NEW_PRESET -> "Use + New above to save a named preset."
         }
         Text(text = scopeExplanation, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextMuted)
-
-        if (scope == InlineEditScope.SAVE_AS_NEW_PRESET) {
-            OutlinedTextField(
-                value = newPresetName,
-                onValueChange = { newPresetName = it; errorMessage = null },
-                label = { Text("Preset name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
 
         errorMessage?.let { err ->
             Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
@@ -2412,19 +2481,6 @@ private fun InlineCountdownEditorSheet(
                     )
                 }
             }
-            item(key = "cd_new") {
-                FilterChip(
-                    selected = scope == InlineEditScope.SAVE_AS_NEW_PRESET,
-                    onClick = { scope = InlineEditScope.SAVE_AS_NEW_PRESET; errorMessage = null },
-                    label = { Text("New Preset") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = StudyColors.FocusAccentDim,
-                        selectedLabelColor = StudyColors.TextPrimary,
-                        containerColor = StudyColors.SurfaceElevated,
-                        labelColor = StudyColors.TextSecondary,
-                    ),
-                )
-            }
         }
 
         Text(
@@ -2432,21 +2488,11 @@ private fun InlineCountdownEditorSheet(
                 InlineEditScope.ONE_SESSION_ONLY -> "Applies to this countdown only, then reverts to your saved default."
                 InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default countdown duration."
                 InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites Countdown preset \"${uiState.activeCountdownPresetName ?: ""}\"."
-                InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
+                InlineEditScope.SAVE_AS_NEW_PRESET -> "Use + New above to save a named preset."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = StudyColors.TextMuted,
         )
-
-        if (scope == InlineEditScope.SAVE_AS_NEW_PRESET) {
-            OutlinedTextField(
-                value = newPresetName,
-                onValueChange = { newPresetName = it; errorMessage = null },
-                label = { Text("Preset name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
 
         errorMessage?.let { err ->
             Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)

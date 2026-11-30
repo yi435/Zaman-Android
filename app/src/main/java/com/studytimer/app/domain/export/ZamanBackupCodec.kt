@@ -294,7 +294,9 @@ object ZamanBackupCodec {
         sb.append("      \"accentPalette\": ").append(jsonString(app.accentPalette.name)).append(",\n")
         sb.append("      \"keepScreenOnWhileRunning\": ").append(app.keepScreenOnWhileRunning).append(",\n")
         sb.append("      \"clockFontStyle\": ").append(jsonString(app.clockFontStyle.name)).append(",\n")
-        sb.append("      \"clockBackgroundStyle\": ").append(jsonString(app.clockBackgroundStyle.name)).append('\n')
+        sb.append("      \"clockBackgroundStyle\": ").append(jsonString(app.clockBackgroundStyle.name)).append(",\n")
+        sb.append("      \"pipOnHomeFromFullScreenEnabled\": ").append(app.pipOnHomeFromFullScreenEnabled).append(",\n")
+        sb.append("      \"startInFullScreenEnabled\": ").append(app.startInFullScreenEnabled).append('\n')
         sb.append("    },\n")
 
         val alerts = payload.alerts
@@ -760,6 +762,8 @@ object ZamanBackupCodec {
         } else {
             rawBg
         }
+        val pipEnabled = appObj.optBool("pipOnHomeFromFullScreenEnabled") ?: true
+        val startFullScreen = appObj.optBool("startInFullScreenEnabled") ?: false
         val appearance = AppearanceSettings(
             themeMode = themeMode,
             accentPalette = accentPalette,
@@ -767,6 +771,8 @@ object ZamanBackupCodec {
             clockFontStyle = clockFont,
             clockBackgroundStyle = safeBg,
             hasCustomClockBackground = hasPhoto,
+            pipOnHomeFromFullScreenEnabled = pipEnabled,
+            startInFullScreenEnabled = startFullScreen,
         )
 
         // Alerts (safe fallback if CUSTOM is selected without embedded sound bytes)

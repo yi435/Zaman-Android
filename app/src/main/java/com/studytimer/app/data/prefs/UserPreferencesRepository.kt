@@ -107,6 +107,8 @@ class UserPreferencesRepository(
             clockBackgroundStyle = ClockBackgroundStyle.fromStored(prefs[KEY_CLOCK_BACKGROUND_STYLE]),
             hasCustomClockBackground = prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] ?: false,
             customClockBackgroundRevision = prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L,
+            pipOnHomeFromFullScreenEnabled = prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] ?: true,
+            startInFullScreenEnabled = prefs[KEY_START_IN_FULLSCREEN] ?: false,
         )
     }
 
@@ -419,6 +421,18 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun setPipOnHomeFromFullScreen(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] = enabled
+        }
+    }
+
+    suspend fun setStartInFullScreen(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_START_IN_FULLSCREEN] = enabled
+        }
+    }
+
     suspend fun setKeepScreenOnWhileRunning(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_KEEP_SCREEN_ON] = enabled
@@ -662,6 +676,8 @@ class UserPreferencesRepository(
                 prefs[KEY_CLOCK_FONT_STYLE] = settings.appearance.clockFontStyle.name
                 prefs[KEY_CLOCK_BACKGROUND_STYLE] = bgStyle.name
                 prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] = hasPhoto
+                prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] = settings.appearance.pipOnHomeFromFullScreenEnabled
+                prefs[KEY_START_IN_FULLSCREEN] = settings.appearance.startInFullScreenEnabled
                 prefs[KEY_CLOCK_BACKGROUND_REVISION] = (prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L) + 1L
 
                 // Alerts
@@ -709,6 +725,8 @@ class UserPreferencesRepository(
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT_PALETTE = stringPreferencesKey("accent_palette")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_while_running")
+        private val KEY_PIP_ON_HOME_FROM_FULLSCREEN = booleanPreferencesKey("pip_on_home_from_fullscreen")
+        private val KEY_START_IN_FULLSCREEN = booleanPreferencesKey("start_in_fullscreen")
 
         // Additive Slice 3C completion alert keys
         private val KEY_GLOBAL_AUTO_START_BREAK = booleanPreferencesKey("global_auto_start_break")
