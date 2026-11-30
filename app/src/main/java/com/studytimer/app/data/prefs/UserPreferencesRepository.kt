@@ -116,6 +116,10 @@ class UserPreferencesRepository(
         SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
     }
 
+    val dailyStudyTargetMinutesFlow: Flow<Int?> = dataStore.data.map { prefs ->
+        prefs[KEY_DAILY_STUDY_TARGET_MINUTES]?.takeIf { it > 0 }
+    }
+
     val alertSettingsFlow: Flow<AlertSettings> = dataStore.data.map { prefs ->
         AlertSettings(
             completionSound = CompletionSound.fromStored(prefs[KEY_COMPLETION_SOUND]),
@@ -504,6 +508,19 @@ class UserPreferencesRepository(
     suspend fun currentSubjectGoals(): List<SubjectStudyGoal> =
         subjectGoalsFlow.first()
 
+    suspend fun currentDailyStudyTargetMinutes(): Int? =
+        dailyStudyTargetMinutesFlow.first()
+
+    suspend fun setDailyStudyTargetMinutes(minutes: Int?) {
+        dataStore.edit { prefs ->
+            if (minutes == null || minutes <= 0) {
+                prefs.remove(KEY_DAILY_STUDY_TARGET_MINUTES)
+            } else {
+                prefs[KEY_DAILY_STUDY_TARGET_MINUTES] = minutes
+            }
+        }
+    }
+
     suspend fun addSubjectGoal(
         subjectId: String,
         targetDurationMinutes: Int,
@@ -678,6 +695,14 @@ class UserPreferencesRepository(
                 prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] = hasPhoto
                 prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] = settings.appearance.pipOnHomeFromFullScreenEnabled
                 prefs[KEY_START_IN_FULLSCREEN] = settings.appearance.startInFullScreenEnabled
+
+                // Optional daily study target
+                val dailyTarget = settings.dailyStudyTargetMinutes
+                if (dailyTarget == null || dailyTarget <= 0) {
+                    prefs.remove(KEY_DAILY_STUDY_TARGET_MINUTES)
+                } else {
+                    prefs[KEY_DAILY_STUDY_TARGET_MINUTES] = dailyTarget
+                }
                 prefs[KEY_CLOCK_BACKGROUND_REVISION] = (prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L) + 1L
 
                 // Alerts
@@ -748,5 +773,6 @@ class UserPreferencesRepository(
 
         // Additive seven-day subject study goals key
         private val KEY_SUBJECT_GOALS = stringPreferencesKey("subject_goals_v1")
+        private val KEY_DAILY_STUDY_TARGET_MINUTES = intPreferencesKey("daily_study_target_minutes")
     }
 }

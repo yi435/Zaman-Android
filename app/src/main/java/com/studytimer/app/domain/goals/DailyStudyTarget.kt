@@ -1,0 +1,97 @@
+package com.studytimer.app.domain.goals
+
+import com.studytimer.app.domain.model.StudySession
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class DailyStudyTargetProgress(
+    val targetMinutes: Int,
+    val completedDurationMs: Long,
+    val progressFraction: Float,
+    val remainingMs: Long,
+    val isReached: Boolean,
+    val dateLabel: String,
+)
+
+sealed interface DailyTargetValidationResult {
+    data class Valid(val targetMinutes: Int) : DailyTargetValidationResult
+    data class Invalid(val message: String) : DailyTargetValidationResult
+}
+
+/**
+ * Pure Kotlin calculator for the optional daily study target.
+ *
+ * - Sums all saved sessions across ALL subjects and ALL modes whose local completion date
+ *   (`endedAtWallMs` in [zoneId]) falls inside today's DST-safe half-open local calendar day
+ *   `[today.atStartOfDay(zoneId), today.plusDays(1).atStartOfDay(zoneId))`.
+ * - Non-punitive: tracks only today's progress without streaks or missed-day penalties.
+ */
+object DailyStudyTargetCalculator {
+    const val MIN_TARGET_MINUTES = 5
+    const val MAX_TARGET_MINUTES = 720 // 12 hours max
+
+    private val DATE_LABEL_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+
+    fun validateTargetMinutes(
+        hoursText: String,
+        minutesText: String,
+    ): DailyTargetValidationResult {
+        val hRaw = hoursText.trim()
+        val mRaw = minutesText.trim()
+        val hours = if (hRaw.isEmpty()) 0 else hRaw.toIntOrNull()
+            ?: return DailyTargetValidationResult.Invalid("Enter valid whole hours.")
+        val mins = if (mRaw.isEmpty()) 0 else mRaw.toIntOrNull()
+            ?: return DailyTargetValidationResult.Invalid("Enter valid whole minutes.")
+        if (hours < 0 || mins < 0 || mins >= 60) {
+            return DailyTargetValidationResult.Invalid("Minutes must be between 0 and 59.")
+        }
+        if (hours > 12) {
+            return DailyTargetValidationResult.Invalid("Hours must be between 0 and 12.")
+        }
+        val total = hours.toLong() * 60 + mins
+        if (total < MIN_TARGET_MINUTES) {
+            return DailyTargetValidationResult.Invalid("Daily target must be at least $MIN_TARGET_MINUTES minutes.")
+        }
+        if (total > MAX_TARGET_MINUTES) {
+            return DailyTargetValidationResult.Invalid("Daily target cannot exceed 12 hours.")
+        }
+        return DailyTargetValidationResult.Valid(total.toInt())
+    }
+
+    fun calculate(
+        targetMinutes: Int?,
+        sessions: List<StudySession>,
+        nowWallMs: Long,
+        zoneId: ZoneId,
+    ): DailyStudyTargetProgress? {
+        if (targetMinutes == null || targetMinutes <= 0) return null
+        val today = Instant.ofEpochMilli(nowWallMs).atZone(zoneId).toLocalDate()
+        val startMs = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val endMs = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+        val completedMs = sessions
+            .asSequence()
+            .filter { it.endedAtWallMs >= startMs && it.endedAtWallMs < endMs }
+            .sumOf { it.durationMs.coerceAtLeast(0L) }
+
+        val targetMs = targetMinutes.toLong() * 60_000L
+        val remainingMs = (targetMs - completedMs).coerceAtLeast(0L)
+        val fraction = if (targetMs > 0L) {
+            (completedMs.toFloat() / targetMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+        return DailyStudyTargetProgress(
+            targetMinutes = targetMinutes,
+            completedDurationMs = completedMs,
+            progressFraction = fraction,
+            remainingMs = remainingMs,
+            isReached = completedMs >= targetMs,
+            dateLabel = today.format(DATE_LABEL_FORMAT),
+        )
+    }
+}

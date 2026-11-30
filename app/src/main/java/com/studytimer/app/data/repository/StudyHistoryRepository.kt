@@ -64,6 +64,12 @@ class StudyHistoryRepository(
 
     val subjectGoalsFlow: Flow<List<SubjectStudyGoal>> = preferences.subjectGoalsFlow
 
+    val dailyStudyTargetMinutesFlow: Flow<Int?> = preferences.dailyStudyTargetMinutesFlow
+
+    suspend fun setDailyStudyTargetMinutes(minutes: Int?) {
+        preferences.setDailyStudyTargetMinutes(minutes)
+    }
+
     suspend fun addSubject(rawName: String): SubjectMutationResult = mutex.withLock {
         val nowWall = clockProvider.sample().wallClockMs
         try {

@@ -7,6 +7,7 @@ import com.studytimer.app.domain.model.Subject
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -23,6 +24,7 @@ enum class StatsRange(val label: String) {
 enum class ChartGranularity(val label: String) {
     DAILY("Daily"),
     WEEKLY("Weekly"),
+    MONTHLY("Monthly"),
 }
 
 enum class ChartVisualStyle(val label: String) {
@@ -60,6 +62,7 @@ data class TimeBucket(
     val totalDurationMs: Long,
     val sessionCount: Int,
     val isCurrent: Boolean = false,
+    val bucketKey: String = "${startDate}_${endDateExclusive}",
 )
 
 data class StudyStatisticsSnapshot(
@@ -73,8 +76,10 @@ data class StudyStatisticsSnapshot(
     val manualSessionCount: Int,
     val averageSessionDurationMs: Long,
     val subjectBreakdown: List<SubjectBreakdownItem>,
+    val hourlyBuckets: List<TimeBucket> = emptyList(),
     val dailyBuckets: List<TimeBucket>,
     val weeklyBuckets: List<TimeBucket>,
+    val monthlyBuckets: List<TimeBucket> = emptyList(),
     val recentWeeklyTrendBuckets: List<TimeBucket>,
     val thisWeekActualMinutes: Int,
 )
@@ -100,6 +105,7 @@ object StudyStatisticsCalculator {
 
     private const val MAX_ZERO_FILLED_ALL_TIME_DAYS = 14L
     private const val MAX_ZERO_FILLED_ALL_TIME_WEEKS = 12L
+    private const val MAX_ZERO_FILLED_ALL_TIME_MONTHS = 12L
     private const val RECENT_TREND_WEEKS = 4
 
     private val DAY_SHORT_FORMAT: DateTimeFormatter =
@@ -112,6 +118,14 @@ object StudyStatisticsCalculator {
         DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US)
     private val ACCESSIBLE_DATE_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE, MMM d, uuuu", Locale.US)
+    private val MONTH_SHORT_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM", Locale.US)
+    private val MONTH_SHORT_YEAR_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM ''yy", Locale.US)
+    private val MONTH_FULL_YEAR_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMMM uuuu", Locale.US)
+    private val HOUR_ACCESSIBLE_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("HH:mm z", Locale.US)
 
     fun defaultHighlightedBucketIndex(buckets: List<TimeBucket>): Int? {
         if (buckets.isEmpty()) return null
@@ -147,59 +161,50 @@ object StudyStatisticsCalculator {
         granularity: ChartGranularity,
         visualStyle: ChartVisualStyle,
     ): ResolvedChartSeries {
-        if (stats.range == StatsRange.TODAY) {
-            return ResolvedChartSeries(
+        val isLine = visualStyle == ChartVisualStyle.LINE
+        return when (stats.range) {
+            StatsRange.TODAY -> ResolvedChartSeries(
+                buckets = stats.hourlyBuckets,
+                caption = "Hourly · ${stats.rangeDateLabel}",
+                isLineChart = isLine,
+            )
+
+            StatsRange.THIS_WEEK -> ResolvedChartSeries(
                 buckets = stats.dailyBuckets,
                 caption = stats.rangeDateLabel,
-                isLineChart = visualStyle == ChartVisualStyle.LINE,
+                isLineChart = isLine,
             )
-        }
 
-        if (visualStyle == ChartVisualStyle.LINE) {
-            val caption = when (stats.range) {
-                StatsRange.THIS_WEEK -> "Daily points · ${stats.rangeDateLabel}"
-                StatsRange.THIS_MONTH -> "Daily points · ${stats.rangeDateLabel}"
-                StatsRange.ALL_TIME -> "Daily points · ${stats.rangeDateLabel}"
-                StatsRange.TODAY -> stats.rangeDateLabel
+            StatsRange.THIS_MONTH -> {
+                if (isLine || granularity != ChartGranularity.WEEKLY) {
+                    ResolvedChartSeries(
+                        buckets = stats.dailyBuckets,
+                        caption = if (isLine) "Daily · ${stats.rangeDateLabel}" else stats.rangeDateLabel,
+                        isLineChart = isLine,
+                    )
+                } else {
+                    ResolvedChartSeries(
+                        buckets = stats.weeklyBuckets,
+                        caption = "Weekly · ${stats.rangeDateLabel}",
+                        isLineChart = false,
+                    )
+                }
             }
-            return ResolvedChartSeries(
-                buckets = stats.dailyBuckets,
-                caption = caption,
-                isLineChart = true,
-            )
-        }
 
-        return when (granularity) {
-            ChartGranularity.DAILY -> ResolvedChartSeries(
-                buckets = stats.dailyBuckets,
-                caption = stats.rangeDateLabel,
-                isLineChart = false,
-            )
-
-            ChartGranularity.WEEKLY -> when (stats.range) {
-                StatsRange.THIS_WEEK -> ResolvedChartSeries(
-                    buckets = stats.recentWeeklyTrendBuckets,
-                    caption = "Last 4 weeks (Mon–Sun)",
-                    isLineChart = false,
-                )
-
-                StatsRange.THIS_MONTH -> ResolvedChartSeries(
-                    buckets = stats.weeklyBuckets,
-                    caption = "Weekly totals · ${stats.rangeDateLabel}",
-                    isLineChart = false,
-                )
-
-                StatsRange.ALL_TIME -> ResolvedChartSeries(
-                    buckets = stats.weeklyBuckets,
-                    caption = "Weekly totals (Mon–Sun)",
-                    isLineChart = false,
-                )
-
-                StatsRange.TODAY -> ResolvedChartSeries(
-                    buckets = stats.dailyBuckets,
-                    caption = stats.rangeDateLabel,
-                    isLineChart = false,
-                )
+            StatsRange.ALL_TIME -> {
+                if (granularity == ChartGranularity.MONTHLY) {
+                    ResolvedChartSeries(
+                        buckets = stats.monthlyBuckets,
+                        caption = "Monthly · ${stats.rangeDateLabel}",
+                        isLineChart = isLine,
+                    )
+                } else {
+                    ResolvedChartSeries(
+                        buckets = stats.weeklyBuckets,
+                        caption = "Weekly · ${stats.rangeDateLabel}",
+                        isLineChart = isLine,
+                    )
+                }
             }
         }
     }
@@ -337,6 +342,17 @@ object StudyStatisticsCalculator {
             totalDurationMs = totalDurationMs,
         )
 
+        val hourlyBuckets = if (range == StatsRange.TODAY) {
+            buildHourlyBuckets(
+                sessionsInRange = inRange,
+                today = today,
+                nowWallMs = nowWallMs,
+                zoneId = zoneId,
+            )
+        } else {
+            emptyList()
+        }
+
         val dailyBuckets = buildDailyBuckets(
             sessionsInRange = inRange,
             range = range,
@@ -372,6 +388,16 @@ object StudyStatisticsCalculator {
             today = today,
         )
 
+        val monthlyBuckets = if (range == StatsRange.ALL_TIME) {
+            buildMonthlyBuckets(
+                sessionsInRange = inRange,
+                today = today,
+                zoneId = zoneId,
+            )
+        } else {
+            emptyList()
+        }
+
         return StudyStatisticsSnapshot(
             range = range,
             bounds = bounds,
@@ -383,8 +409,10 @@ object StudyStatisticsCalculator {
             manualSessionCount = manualCount,
             averageSessionDurationMs = averageDurationMs,
             subjectBreakdown = subjectBreakdown,
+            hourlyBuckets = hourlyBuckets,
             dailyBuckets = dailyBuckets,
             weeklyBuckets = weeklyBuckets,
+            monthlyBuckets = monthlyBuckets,
             recentWeeklyTrendBuckets = recentWeeklyTrendBuckets,
             thisWeekActualMinutes = thisWeekActualMinutes,
         )
@@ -623,6 +651,94 @@ object StudyStatisticsCalculator {
                 totalDurationMs = items.sumOf { it.durationMs.coerceAtLeast(0L) },
                 sessionCount = items.size,
                 isCurrent = monday == currentMonday,
+            )
+        }
+    }
+
+    /**
+     * Iterates actual local hours of [today] in [zoneId] via `ZonedDateTime.plusHours(1)`:
+     * - 24 buckets on regular days
+     * - 23 buckets on spring-forward DST days (no nonexistent skipped hour)
+     * - 25 buckets on fall-back DST days (both repeated local hours kept distinct by instant key)
+     */
+    private fun buildHourlyBuckets(
+        sessionsInRange: List<StudySession>,
+        today: LocalDate,
+        nowWallMs: Long,
+        zoneId: ZoneId,
+    ): List<TimeBucket> {
+        val result = mutableListOf<TimeBucket>()
+        val seenLocalHour = HashSet<Int>()
+        var cursor = today.atStartOfDay(zoneId)
+        val dayEndInstant = today.plusDays(1).atStartOfDay(zoneId).toInstant()
+
+        while (cursor.toInstant().isBefore(dayEndInstant)) {
+            val next = cursor.plusHours(1)
+            val startMs = cursor.toInstant().toEpochMilli()
+            val endMs = next.toInstant().toEpochMilli()
+            val items = sessionsInRange.filter { it.endedAtWallMs >= startMs && it.endedAtWallMs < endMs }
+            val localHour = cursor.hour
+            val isRepeatedDstHour = !seenLocalHour.add(localHour)
+            val shortLabel = formatShortHour(localHour, isRepeatedDstHour)
+            val accessible = "${cursor.format(HOUR_ACCESSIBLE_FORMAT)} – ${next.format(HOUR_ACCESSIBLE_FORMAT)}"
+            result += TimeBucket(
+                startDate = today,
+                endDateExclusive = today.plusDays(1),
+                shortLabel = shortLabel,
+                accessibleLabel = accessible,
+                totalDurationMs = items.sumOf { it.durationMs.coerceAtLeast(0L) },
+                sessionCount = items.size,
+                isCurrent = nowWallMs in startMs until endMs,
+                bucketKey = "hour_$startMs",
+            )
+            cursor = next
+        }
+        return result
+    }
+
+    private fun formatShortHour(hour24: Int, repeatedDst: Boolean): String {
+        val base = when {
+            hour24 == 0 -> "12a"
+            hour24 < 12 -> "${hour24}a"
+            hour24 == 12 -> "12p"
+            else -> "${hour24 - 12}p"
+        }
+        return if (repeatedDst) "$base*" else base
+    }
+
+    private fun buildMonthlyBuckets(
+        sessionsInRange: List<StudySession>,
+        today: LocalDate,
+        zoneId: ZoneId,
+    ): List<TimeBucket> {
+        if (sessionsInRange.isEmpty()) return emptyList()
+        val byMonth = sessionsInRange.groupBy { session ->
+            YearMonth.from(Instant.ofEpochMilli(session.endedAtWallMs).atZone(zoneId).toLocalDate())
+        }
+        val sortedActive = byMonth.keys.sorted()
+        val first = sortedActive.first()
+        val last = sortedActive.last()
+        val spanMonths = ChronoUnit.MONTHS.between(first.atDay(1), last.atDay(1)) + 1L
+        val months = if (spanMonths <= MAX_ZERO_FILLED_ALL_TIME_MONTHS) {
+            (0L until spanMonths).map { first.plusMonths(it) }
+        } else {
+            sortedActive
+        }
+        val currentMonth = YearMonth.from(today)
+        val multiYear = months.first().year != months.last().year
+        return months.map { ym ->
+            val items = byMonth[ym].orEmpty()
+            val start = ym.atDay(1)
+            val endExcl = ym.plusMonths(1).atDay(1)
+            TimeBucket(
+                startDate = start,
+                endDateExclusive = endExcl,
+                shortLabel = if (multiYear) ym.format(MONTH_SHORT_YEAR_FORMAT) else ym.format(MONTH_SHORT_FORMAT),
+                accessibleLabel = ym.format(MONTH_FULL_YEAR_FORMAT),
+                totalDurationMs = items.sumOf { it.durationMs.coerceAtLeast(0L) },
+                sessionCount = items.size,
+                isCurrent = ym == currentMonth,
+                bucketKey = "month_${ym.year}_${ym.monthValue}",
             )
         }
     }

@@ -450,6 +450,7 @@ class TimerRepository(
             val appearance = preferences.appearanceSettingsFlow.first()
             val alerts = preferences.currentAlertSettings()
             val lastSubjectId = preferences.lastSelectedSubjectIdFlow.first()
+            val dailyTargetMinutes = preferences.currentDailyStudyTargetMinutes()
 
             val media = withContext(Dispatchers.IO) {
                 val photoBytes = if (appearance.hasCustomClockBackground) {
@@ -485,6 +486,7 @@ class TimerRepository(
                     appearance = appearance,
                     alerts = alerts,
                     lastSelectedSubjectId = lastSubjectId,
+                    dailyStudyTargetMinutes = dailyTargetMinutes,
                     media = media,
                 ),
                 exportedAtWallMs = nowWallMs,

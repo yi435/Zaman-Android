@@ -197,7 +197,7 @@ All domain tables live in a single Room database so active state, drafts, and sa
 
 ### 5.1 Alarm Scheduling (`SCHEDULE_EXACT_ALARM` + Inexact Fallback)
 - Manifest declares `android.permission.SCHEDULE_EXACT_ALARM` and `android.permission.RECEIVE_BOOT_COMPLETED`.
-- **No Foreground Service** is used for timer accuracy. Ongoing live notification is deferred to Polish.
+- The timer uses persisted clock anchors and `AlarmManager`. Android displays the live time in a quiet ongoing notification with a system chronometer. See [`NOTIFICATIONS.md`](NOTIFICATIONS.md) for its actions, delivery limits, and device checks.
 - When scheduling a completion alarm for `triggerAtElapsedMs`:
   1. Check `alarmManager.canScheduleExactAlarms()` (API 31+).
   2. If true, attempt `alarmManager.setExactAndAllowWhileIdle(ELAPSED_REALTIME_WAKEUP, triggerAtElapsedMs, pendingIntent)`.
@@ -247,6 +247,6 @@ Documented separately from timer math:
   - Defines `WeeklyGoalInput`, `WeeklyGoalProgress`, and `WeeklyGoalProgressCalculator` with a default `DefaultWeeklyGoalProgressCalculator` returning `WeeklyGoalProgress.NotImplemented(actualWeeklyMinutes)`.
   - Regular weekly study totals are computed independently from saved `study_sessions`, so Statistics remains usable and the default unit test suite stays green until the owner implements the calculator.
 
-- **Local Data Ownership (`domain/export/StudyDataExporter.kt` & `TimerRepository`)**:
-  - **User-directed JSON export**: `TimerRepository.createExportSnapshot(...)` acquires `TimerRepository`'s `Mutex` and reads `subjects` and `study_sessions` in a single Room `withTransaction` snapshot, then formats a versioned UTF-8 JSON archive (`schemaVersion = 1`) with exact timestamps, durations, stable IDs, completion status, subject linkage, optional topic/notes, and manual-entry flag. `SettingsScreen` writes only to the user-selected SAF `CreateDocument` URI on `Dispatchers.IO` (no storage permission, no temporary files, no in-app import in this prototype).
+- **Local Data Ownership (`ZamanBackupCodec` and `TimerRepository`)**:
+  - **Portable JSON backup and restore**: The repository reads subjects and saved sessions in one Room snapshot and adds portable preferences, goals, and supported custom media. Settings uses the Android document picker for both operations. Restore validates the archive before confirmation, stages and checks media, replaces Room records in a transaction, and commits preferences. If a later write fails, the app attempts to restore the previous Room state and clock photo. The same archive can be retried without creating duplicate rows.
   - **Coordinated bulk erase**: `TimerRepository.eraseAllStudyData()` runs under `Mutex` and a single Room `withTransaction` to reset `active_timer_state` to `IDLE` (`segmentId = null`, incremented `generation`), delete all rows from `completion_drafts`, `study_sessions`, and `subjects`, cancel any pending `AlarmManager` completion alarm, and clear `last_selected_subject_id` in DataStore. Because `generation` increments atomically inside the transaction, any already-queued alarm broadcast is rejected as a stale no-op and cannot resurrect drafts or sessions. Appearance, alert, base timer, and saved preset preferences are preserved. `CompanionViewModel` automatically clears any retained study plan whose referenced subject no longer exists.

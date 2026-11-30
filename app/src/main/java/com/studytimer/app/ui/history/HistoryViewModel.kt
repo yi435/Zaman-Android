@@ -7,6 +7,9 @@ import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
 import com.studytimer.app.data.repository.StudyHistoryRepository
 import com.studytimer.app.data.repository.SubjectMutationResult
+import com.studytimer.app.domain.goals.DailyStudyTargetCalculator
+import com.studytimer.app.domain.goals.DailyStudyTargetProgress
+import com.studytimer.app.domain.goals.DailyTargetValidationResult
 import com.studytimer.app.domain.goals.GoalDurationPreset
 import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.SubjectStudyGoalCalculator
@@ -46,6 +49,8 @@ data class HistoryUiState(
         zoneId = ZoneId.systemDefault(),
     ),
     val subjectGoals: List<SubjectStudyGoalProgress> = emptyList(),
+    val dailyStudyTargetMinutes: Int? = null,
+    val dailyTargetProgress: DailyStudyTargetProgress? = null,
     val weeklyGoalProgress: WeeklyGoalProgress = WeeklyGoalProgress.NotImplemented(0),
 )
 
@@ -57,21 +62,32 @@ class HistoryViewModel(
     private val selectedRangeFlow = MutableStateFlow(StatsRange.THIS_WEEK)
     private val clockContextFlow = MutableStateFlow(currentClockContext())
 
+    private data class GoalsRangeContext(
+        val goals: List<SubjectStudyGoal>,
+        val dailyTargetMinutes: Int?,
+        val range: StatsRange,
+        val clockCtx: ClockContext,
+    )
+
     private val goalsAndRangeFlow = combine(
         repository.subjectGoalsFlow,
+        repository.dailyStudyTargetMinutesFlow,
         selectedRangeFlow,
         clockContextFlow,
-    ) { goals, range, clockCtx -> Triple(goals, range, clockCtx) }
+    ) { goals, dailyTarget, range, clockCtx ->
+        GoalsRangeContext(goals, dailyTarget, range, clockCtx)
+    }
 
     val uiState: StateFlow<HistoryUiState> = combine(
         repository.sessionsFlow,
         repository.subjectsFlow,
         repository.lastSelectedSubjectIdFlow,
         goalsAndRangeFlow,
-    ) { sessions, subjects, lastSubjectId, triple ->
-        val goals: List<SubjectStudyGoal> = triple.first
-        val range: StatsRange = triple.second
-        val clockCtx: ClockContext = triple.third
+    ) { sessions, subjects, lastSubjectId, ctx ->
+        val goals: List<SubjectStudyGoal> = ctx.goals
+        val dailyTargetMinutes: Int? = ctx.dailyTargetMinutes
+        val range: StatsRange = ctx.range
+        val clockCtx: ClockContext = ctx.clockCtx
 
         val stats = StudyStatisticsCalculator.calculate(
             sessions = sessions,
@@ -93,6 +109,12 @@ class HistoryViewModel(
                 targetWeeklyMinutes = DEFAULT_WEEKLY_GOAL_MINUTES,
             )
         )
+        val dailyProgress = DailyStudyTargetCalculator.calculate(
+            targetMinutes = dailyTargetMinutes,
+            sessions = sessions,
+            nowWallMs = clockCtx.wallClockMs,
+            zoneId = clockCtx.zoneId,
+        )
         HistoryUiState(
             sessions = sessions,
             subjects = subjects,
@@ -101,6 +123,8 @@ class HistoryViewModel(
             selectedRange = range,
             stats = stats,
             subjectGoals = evaluatedGoals,
+            dailyStudyTargetMinutes = dailyTargetMinutes,
+            dailyTargetProgress = dailyProgress,
             weeklyGoalProgress = goalProgress,
         )
     }.stateIn(
@@ -191,6 +215,31 @@ class HistoryViewModel(
                     customDaysText = customDaysText,
                 )
             )
+        }
+    }
+
+    fun saveDailyStudyTarget(
+        hoursText: String,
+        minutesText: String,
+        onResult: (DailyTargetValidationResult) -> Unit,
+    ) {
+        val result = DailyStudyTargetCalculator.validateTargetMinutes(hoursText, minutesText)
+        if (result is DailyTargetValidationResult.Valid) {
+            viewModelScope.launch {
+                refreshClockContext()
+                repository.setDailyStudyTargetMinutes(result.targetMinutes)
+                onResult(result)
+            }
+        } else {
+            onResult(result)
+        }
+    }
+
+    fun clearDailyStudyTarget(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            refreshClockContext()
+            repository.setDailyStudyTargetMinutes(null)
+            onDone()
         }
     }
 

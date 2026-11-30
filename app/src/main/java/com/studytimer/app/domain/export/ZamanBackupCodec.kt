@@ -2,6 +2,7 @@ package com.studytimer.app.domain.export
 
 import com.studytimer.app.domain.goals.GoalDurationUnit
 import com.studytimer.app.domain.goals.SubjectStudyGoal
+import com.studytimer.app.domain.goals.DailyStudyTargetCalculator
 import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.AlertSettings
@@ -48,6 +49,7 @@ data class PortableBackupSettings(
     val countdownPresets: List<CountdownPreset>,
     val activeCountdownPresetId: String?,
     val lastSelectedSubjectId: String?,
+    val dailyStudyTargetMinutes: Int? = null,
     val appearance: AppearanceSettings,
     val alerts: AlertSettings,
 )
@@ -60,6 +62,7 @@ data class ZamanBackupPayload(
     val appearance: AppearanceSettings,
     val alerts: AlertSettings,
     val lastSelectedSubjectId: String?,
+    val dailyStudyTargetMinutes: Int? = null,
     val media: PortableBackupMedia = PortableBackupMedia(),
 )
 
@@ -287,6 +290,7 @@ object ZamanBackupCodec {
         sb.append(if (cdPresets.isNotEmpty()) "    ],\n" else "],\n")
         sb.append("    \"activeCountdownPresetId\": ").append(jsonNullableString(payload.preferences.activeCountdownPresetId)).append(",\n")
         sb.append("    \"lastSelectedSubjectId\": ").append(jsonNullableString(validLastSubjectId)).append(",\n")
+        sb.append("    \"dailyStudyTargetMinutes\": ").append(payload.dailyStudyTargetMinutes?.toString() ?: "null").append(",\n")
 
         val app = payload.appearance
         sb.append("    \"appearance\": {\n")
@@ -747,6 +751,17 @@ object ZamanBackupCodec {
         if (lastSubjectId != null && lastSubjectId !in subjectIds) {
             return SettingsParseResult.Err("lastSelectedSubjectId '$lastSubjectId' does not exist in subjects.")
         }
+        val dailyTargetRaw = sObj.fields["dailyStudyTargetMinutes"]
+        val dailyTargetMinutes: Int? = if (dailyTargetRaw == null || dailyTargetRaw is JsonValue.Null) {
+            null
+        } else {
+            val mins = sObj.optInt("dailyStudyTargetMinutes")
+                ?: return SettingsParseResult.Err("Invalid settings.dailyStudyTargetMinutes.")
+            if (mins !in DailyStudyTargetCalculator.MIN_TARGET_MINUTES..DailyStudyTargetCalculator.MAX_TARGET_MINUTES) {
+                return SettingsParseResult.Err("settings.dailyStudyTargetMinutes out of bounds.")
+            }
+            mins
+        }
 
         // Appearance (safe fallback if CUSTOM_PHOTO is selected without embedded photo bytes)
         val appObj = sObj.fields["appearance"] as? JsonValue.Obj
@@ -802,6 +817,7 @@ object ZamanBackupCodec {
                 countdownPresets = cdPresets,
                 activeCountdownPresetId = activeCdId,
                 lastSelectedSubjectId = lastSubjectId,
+                dailyStudyTargetMinutes = dailyTargetMinutes,
                 appearance = appearance,
                 alerts = alerts,
             )

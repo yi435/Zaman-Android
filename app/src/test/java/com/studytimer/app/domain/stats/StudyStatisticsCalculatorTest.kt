@@ -360,14 +360,14 @@ class StudyStatisticsCalculatorTest {
             session("nov30", LocalDateTime.of(2026, 11, 30, 10, 0).toInstant(zone).toEpochMilli(), 30L * 60_000L),
         )
 
-        // 1. TODAY must show ONLY today (1 bucket) in BOTH Bars and Line views, regardless of weekly toggle!
+        // 1. TODAY uses hourly buckets (24 on UTC day) in BOTH Bars and Line views!
         val todaySnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.TODAY, mondayNov30, zone)
         val todayBars = StudyStatisticsCalculator.resolveChartSeries(todaySnap, ChartGranularity.WEEKLY, ChartVisualStyle.BARS)
         val todayLine = StudyStatisticsCalculator.resolveChartSeries(todaySnap, ChartGranularity.WEEKLY, ChartVisualStyle.LINE)
-        assertEquals(1, todayBars.buckets.size)
-        assertEquals(LocalDate.of(2026, 11, 30), todayBars.buckets.single().startDate)
-        assertEquals(1, todayLine.buckets.size)
-        assertEquals(LocalDate.of(2026, 11, 30), todayLine.buckets.single().startDate)
+        assertEquals(24, todayBars.buckets.size)
+        assertEquals(30L * 60_000L, todayBars.buckets.sumOf { it.totalDurationMs })
+        assertEquals(24, todayLine.buckets.size)
+        assertEquals(30L * 60_000L, todayLine.buckets.sumOf { it.totalDurationMs })
 
         // 2. THIS_MONTH: Bars+Weekly uses clipped weekly aggregate bars; switching to Line shows strictly the 30 daily points!
         val monthSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_MONTH, mondayNov30, zone)
@@ -381,10 +381,12 @@ class StudyStatisticsCalculatorTest {
         assertEquals(LocalDate.of(2026, 11, 1), monthLineFromWeekly.buckets.first().startDate)
         assertEquals(LocalDate.of(2026, 11, 30), monthLineFromWeekly.buckets.last().startDate)
 
-        // 3. THIS_WEEK: Bars+Weekly retains the 4-week rolling trend bars; Line shows strictly the 7 daily points of this week!
+        // 3. THIS_WEEK: strictly daily (7 days Mon–Sun, no previous-week spill) in BOTH Bars and Line!
         val weekSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_WEEK, mondayNov30, zone)
         val weekBars = StudyStatisticsCalculator.resolveChartSeries(weekSnap, ChartGranularity.WEEKLY, ChartVisualStyle.BARS)
-        assertEquals(4, weekBars.buckets.size)
+        assertEquals(7, weekBars.buckets.size)
+        assertEquals(LocalDate.of(2026, 11, 30), weekBars.buckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 12, 6), weekBars.buckets.last().startDate)
         val weekLine = StudyStatisticsCalculator.resolveChartSeries(weekSnap, ChartGranularity.WEEKLY, ChartVisualStyle.LINE)
         assertEquals(7, weekLine.buckets.size)
         assertEquals(LocalDate.of(2026, 11, 30), weekLine.buckets.first().startDate)
@@ -413,5 +415,82 @@ class StudyStatisticsCalculatorTest {
         assertEquals(LocalDate.of(2026, 4, 1), snap.weeklyBuckets.last().endDateExclusive)
         assertEquals(80L * 60_000L, snap.weeklyBuckets.sumOf { it.totalDurationMs })
         assertEquals(80L * 60_000L, snap.dailyBuckets.sumOf { it.totalDurationMs })
+    }
+
+    @Test
+    fun todayActivityUsesActualLocalDstHoursFor23And25HourDays() {
+        val zone = ZoneId.of("America/New_York")
+
+        // 2026-03-08: 23-hour spring-forward DST day (no 2:00 AM hour)
+        val springNow = LocalDateTime.of(2026, 3, 8, 14, 0).atZone(zone).toInstant().toEpochMilli()
+        val springSession = StudySession(
+            "sp1", TimerMode.STOPWATCH, CompletionStatus.COMPLETED,
+            springNow - 1_200_000L, springNow, 0L, 1_200_000L, null, null, null, false,
+        )
+        val springStats = StudyStatisticsCalculator.calculate(
+            sessions = listOf(springSession),
+            subjects = emptyList(),
+            range = StatsRange.TODAY,
+            nowWallMs = springNow,
+            zoneId = zone,
+        )
+        assertEquals(23, springStats.hourlyBuckets.size)
+        val springSeries = StudyStatisticsCalculator.resolveChartSeries(springStats, ChartGranularity.DAILY, ChartVisualStyle.BARS)
+        assertEquals(23, springSeries.buckets.size)
+        assertEquals(1_200_000L, springSeries.buckets.sumOf { it.totalDurationMs })
+
+        // 2026-11-01: 25-hour fall-back DST day (two distinct 1:00 AM hours)
+        val fallStart = LocalDate.of(2026, 11, 1).atStartOfDay(zone)
+        val first1AmMs = fallStart.plusHours(1).plusMinutes(15).toInstant().toEpochMilli()
+        val second1AmMs = fallStart.plusHours(2).plusMinutes(15).toInstant().toEpochMilli()
+        val fallNow = fallStart.plusHours(12).toInstant().toEpochMilli()
+        val fallStats = StudyStatisticsCalculator.calculate(
+            sessions = listOf(
+                StudySession("f1", TimerMode.STOPWATCH, CompletionStatus.COMPLETED, first1AmMs - 600_000L, first1AmMs, 0L, 600_000L, null, null, null, false),
+                StudySession("f2", TimerMode.STOPWATCH, CompletionStatus.COMPLETED, second1AmMs - 900_000L, second1AmMs, 0L, 900_000L, null, null, null, false),
+            ),
+            subjects = emptyList(),
+            range = StatsRange.TODAY,
+            nowWallMs = fallNow,
+            zoneId = zone,
+        )
+        assertEquals(25, fallStats.hourlyBuckets.size)
+        // Unique bucket keys even across repeated local hour!
+        assertEquals(25, fallStats.hourlyBuckets.map { it.bucketKey }.toSet().size)
+        assertEquals(600_000L, fallStats.hourlyBuckets[1].totalDurationMs)
+        assertEquals(900_000L, fallStats.hourlyBuckets[2].totalDurationMs)
+    }
+
+    @Test
+    fun thisWeekIsDailyOnlyWithNoPreviousWeekSpillAndAllTimeSupportsWeeklyAndMonthly() {
+        val zone = ZoneOffset.UTC
+        val now = LocalDateTime.of(2026, 11, 30, 12, 0).toInstant(zone).toEpochMilli() // Monday
+        val prevWeek = LocalDateTime.of(2026, 11, 25, 12, 0).toInstant(zone).toEpochMilli()
+        val octSession = LocalDateTime.of(2026, 10, 10, 12, 0).toInstant(zone).toEpochMilli()
+        val sessions = listOf(
+            StudySession("w1", TimerMode.STOPWATCH, CompletionStatus.COMPLETED, now - 600_000L, now, 0L, 600_000L, null, null, null, false),
+            StudySession("prev", TimerMode.STOPWATCH, CompletionStatus.COMPLETED, prevWeek - 1_800_000L, prevWeek, 0L, 1_800_000L, null, null, null, false),
+            StudySession("oct", TimerMode.STOPWATCH, CompletionStatus.COMPLETED, octSession - 1_200_000L, octSession, 0L, 1_200_000L, null, null, null, false),
+        )
+
+        val weekStats = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_WEEK, now, zone)
+        // Even if WEEKLY granularity is passed, THIS_WEEK strictly returns its 7 daily buckets (no prev-week spill!)
+        val weekBars = StudyStatisticsCalculator.resolveChartSeries(weekStats, ChartGranularity.WEEKLY, ChartVisualStyle.BARS)
+        assertEquals(7, weekBars.buckets.size)
+        assertEquals(600_000L, weekBars.buckets.sumOf { it.totalDurationMs })
+
+        val allStats = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.ALL_TIME, now, zone)
+        val allMonthlyBars = StudyStatisticsCalculator.resolveChartSeries(allStats, ChartGranularity.MONTHLY, ChartVisualStyle.BARS)
+        assertEquals(2, allMonthlyBars.buckets.size) // Oct 2026 & Nov 2026
+        assertEquals(1_200_000L, allMonthlyBars.buckets[0].totalDurationMs)
+        assertEquals(2_400_000L, allMonthlyBars.buckets[1].totalDurationMs)
+
+        val allMonthlyLine = StudyStatisticsCalculator.resolveChartSeries(allStats, ChartGranularity.MONTHLY, ChartVisualStyle.LINE)
+        assertTrue(allMonthlyLine.isLineChart)
+        assertEquals(2, allMonthlyLine.buckets.size)
+
+        val allWeeklyLine = StudyStatisticsCalculator.resolveChartSeries(allStats, ChartGranularity.WEEKLY, ChartVisualStyle.LINE)
+        assertTrue(allWeeklyLine.isLineChart)
+        assertEquals(allStats.weeklyBuckets.size, allWeeklyLine.buckets.size)
     }
 }

@@ -31,10 +31,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +76,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.graphics.StrokeCap
 import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
+import com.studytimer.app.domain.goals.DailyStudyTargetProgress
+import com.studytimer.app.domain.goals.DailyTargetValidationResult
+import com.studytimer.app.domain.stats.StatsRange
 import com.studytimer.app.domain.goals.GoalDurationPreset
 import com.studytimer.app.domain.goals.GoalDurationUnit
 import com.studytimer.app.domain.goals.SubjectStudyGoalCalculator
@@ -87,6 +95,7 @@ import com.studytimer.app.ui.theme.StudyColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.ceil
@@ -97,7 +106,8 @@ fun StatsOverviewScreen(
     onSelectRange: (com.studytimer.app.domain.stats.StatsRange) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSubjects: () -> Unit,
-    onOpenPlanner: () -> Unit,
+    onSaveDailyTarget: (hoursText: String, minutesText: String, onResult: (DailyTargetValidationResult) -> Unit) -> Unit,
+    onClearDailyTarget: () -> Unit,
     onAddSubjectGoal: (
         subjectId: String?,
         hoursText: String,
@@ -141,6 +151,7 @@ fun StatsOverviewScreen(
     var editingSession by remember { mutableStateOf<StudySession?>(null) }
     var deletingSession by remember { mutableStateOf<StudySession?>(null) }
     var showStudyGoalsSheet by rememberSaveable { mutableStateOf(false) }
+    var showDailyTargetDialog by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -220,6 +231,13 @@ fun StatsOverviewScreen(
             )
         }
 
+        val dailyTarget = uiState.dailyTargetProgress
+        if (uiState.selectedRange == StatsRange.TODAY && dailyTarget != null) {
+            item(key = "daily_target") {
+                DailyStudyTargetReadout(dailyTarget)
+            }
+        }
+
         item(key = "stats_charts") {
             StatsChartCard(stats = uiState.stats)
         }
@@ -268,23 +286,7 @@ fun StatsOverviewScreen(
             }
         }
 
-        // Low-profile secondary tool link for the optional local Study Planner
-        item(key = "secondary_planner_link") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                TextButton(onClick = onOpenPlanner) {
-                    Text(
-                        text = "One-off Study Block Planner",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextMuted,
-                    )
-                }
-            }
-        }
+
     }
 
     if (showManualEntry) {
@@ -338,6 +340,7 @@ fun StatsOverviewScreen(
         StudyGoalsSheet(
             goals = uiState.subjectGoals,
             subjects = uiState.subjects,
+            dailyTargetProgress = uiState.dailyTargetProgress,
             onOpenSubjects = {
                 showStudyGoalsSheet = false
                 onOpenSubjects()
@@ -346,6 +349,26 @@ fun StatsOverviewScreen(
             onUpdateGoal = onUpdateSubjectGoal,
             onDeleteGoal = onDeleteSubjectGoal,
             onDismiss = { showStudyGoalsSheet = false },
+            onEditDailyTarget = { showDailyTargetDialog = true },
+        )
+    }
+
+    if (showDailyTargetDialog) {
+        DailyStudyTargetDialog(
+            currentTargetMinutes = uiState.dailyStudyTargetMinutes,
+            onSave = { h, m, onResult ->
+                onSaveDailyTarget(h, m) { res ->
+                    onResult(res)
+                    if (res is DailyTargetValidationResult.Valid) {
+                        showDailyTargetDialog = false
+                    }
+                }
+            },
+            onClear = {
+                onClearDailyTarget()
+                showDailyTargetDialog = false
+            },
+            onDismiss = { showDailyTargetDialog = false },
         )
     }
 }
@@ -355,16 +378,6 @@ fun StatsOverviewScreen(
 fun SessionHistoryScreen(
     uiState: HistoryUiState,
     onBack: () -> Unit,
-    onOpenSubjects: () -> Unit,
-    onAddManualSession: (
-        durationMinutesText: String,
-        dateIso: String,
-        timeHm: String,
-        subjectId: String?,
-        topic: String,
-        notes: String,
-        onResult: (SessionMutationResult) -> Unit,
-    ) -> Unit,
     onUpdateSession: (
         sessionId: String,
         newDurationMinutesText: String?,
@@ -377,7 +390,6 @@ fun SessionHistoryScreen(
     ) -> Unit,
     onDeleteSession: (sessionId: String) -> Unit,
 ) {
-    var showManualEntry by remember { mutableStateOf(false) }
     var editingSession by remember { mutableStateOf<StudySession?>(null) }
     var deletingSession by remember { mutableStateOf<StudySession?>(null) }
     var selectedModeFilter by rememberSaveable { mutableStateOf(HistoryModeFilter.ALL) }
@@ -391,20 +403,10 @@ fun SessionHistoryScreen(
             .background(StudyColors.Canvas),
     ) {
         TopAppBar(
-            title = { Text("Session History", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text("History", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-            },
-            actions = {
-                TextButton(onClick = onOpenSubjects) {
-                    Text("Subjects", color = StudyColors.TextSecondary)
-                }
-                TextButton(onClick = { showManualEntry = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Log", color = StudyColors.FocusAccent)
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
@@ -447,8 +449,8 @@ fun SessionHistoryScreen(
                 EmptyStateCard(
                     title = "No saved sessions yet",
                     message = "Sessions saved from Focus or added manually will appear here in chronological order.",
-                    actionLabel = "Log a session",
-                    onAction = { showManualEntry = true },
+                    actionLabel = "Back to Stats",
+                    onAction = onBack,
                 )
             }
         } else if (filteredSessions.isEmpty()) {
@@ -483,23 +485,7 @@ fun SessionHistoryScreen(
         }
     }
 
-    if (showManualEntry) {
-        SessionEditorSheet(
-            existingSession = null,
-            subjects = uiState.subjects,
-            lastSelectedSubjectId = uiState.lastSelectedSubjectId,
-            onDismiss = { showManualEntry = false },
-            onSubmitManual = { durationText, dateIso, timeHm, subjectId, topic, notes, onResult ->
-                onAddManualSession(durationText, dateIso, timeHm, subjectId, topic, notes) { result ->
-                    onResult(result)
-                    if (result is SessionMutationResult.Success) {
-                        showManualEntry = false
-                    }
-                }
-            },
-            onSubmitEdit = { _, _, _, _, _, _, _ -> },
-        )
-    }
+
 
     editingSession?.let { target ->
         SessionEditorSheet(
@@ -1258,35 +1244,91 @@ private fun SessionEditorSheet(
                     )
                 }
 
-                // Quick date/time fill helpers
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val today = LocalDate.now(zoneId)
-                            dateIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                            dateEdited = true
-                            validationErrors = validationErrors?.copy(dateError = null)
+                var showNativeDatePicker by remember { mutableStateOf(false) }
+                // Quick date/time fill helpers + native calendar picker (rejects future dates)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "pick_date") {
+                        OutlinedButton(
+                            onClick = { showNativeDatePicker = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Calendar")
+                        }
+                    }
+                    item(key = "today") {
+                        OutlinedButton(
+                            onClick = {
+                                val today = LocalDate.now(zoneId)
+                                dateIso = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                dateEdited = true
+                                validationErrors = validationErrors?.copy(dateError = null)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("Today") }
+                    }
+                    item(key = "yesterday") {
+                        OutlinedButton(
+                            onClick = {
+                                val yesterday = LocalDate.now(zoneId).minusDays(1)
+                                dateIso = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                dateEdited = true
+                                validationErrors = validationErrors?.copy(dateError = null)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("Yesterday") }
+                    }
+                    item(key = "now") {
+                        OutlinedButton(
+                            onClick = {
+                                val now = System.currentTimeMillis()
+                                timeHm = StudyDataValidator.formatTimeInput(now, zoneId)
+                                timeEdited = true
+                                validationErrors = validationErrors?.copy(timeError = null)
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("Now") }
+                    }
+                }
+                if (showNativeDatePicker) {
+                    val todayLocal = LocalDate.now(zoneId)
+                    val todayUtcEndMs = todayLocal.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - 1L
+                    val parsedInitialDate = runCatching { LocalDate.parse(dateIso.trim()) }.getOrNull()
+                        ?.takeIf { !it.isAfter(todayLocal) } ?: todayLocal
+                    val initialUtcMs = parsedInitialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    val datePickerState = rememberDatePickerState(
+                        initialSelectedDateMillis = initialUtcMs,
+                        selectableDates = object : SelectableDates {
+                            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                                utcTimeMillis <= todayUtcEndMs
+                            override fun isSelectableYear(year: Int): Boolean =
+                                year <= todayLocal.year
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    ) { Text("Today") }
-                    OutlinedButton(
-                        onClick = {
-                            val yesterday = LocalDate.now(zoneId).minusDays(1)
-                            dateIso = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                            dateEdited = true
-                            validationErrors = validationErrors?.copy(dateError = null)
+                    )
+                    DatePickerDialog(
+                        onDismissRequest = { showNativeDatePicker = false },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    datePickerState.selectedDateMillis?.let { millis ->
+                                        val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                                        if (!picked.isAfter(todayLocal)) {
+                                            dateIso = picked.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                            dateEdited = true
+                                            validationErrors = validationErrors?.copy(dateError = null)
+                                        }
+                                    }
+                                    showNativeDatePicker = false
+                                },
+                            ) { Text("Select") }
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    ) { Text("Yesterday") }
-                    OutlinedButton(
-                        onClick = {
-                            val now = System.currentTimeMillis()
-                            timeHm = StudyDataValidator.formatTimeInput(now, zoneId)
-                            timeEdited = true
-                            validationErrors = validationErrors?.copy(timeError = null)
+                        dismissButton = {
+                            TextButton(onClick = { showNativeDatePicker = false }) { Text("Cancel") }
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    ) { Text("Now") }
+                    ) {
+                        DatePicker(state = datePickerState)
+                    }
                 }
             }
 
@@ -1498,11 +1540,73 @@ fun formatExactDateTimeRange(
     }
 }
 
+@Composable
+private fun DailyTargetInlineEntry(
+    progress: DailyStudyTargetProgress?,
+    onEditClick: () -> Unit,
+) {
+    val hasTarget = progress != null
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = StudyColors.SurfaceElevated,
+        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Daily Target",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StudyColors.TextPrimary,
+                    )
+                    Text(
+                        text = if (hasTarget) {
+                            val targetLabel = formatReadableDuration(progress.targetMinutes.toLong() * 60_000L)
+                            val doneLabel = if (progress.completedDurationMs == 0L) "0m" else formatReadableDuration(progress.completedDurationMs)
+                            "$doneLabel / $targetLabel today"
+                        } else {
+                            "Optional · Not set"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (hasTarget) StudyColors.TextSecondary else StudyColors.TextMuted,
+                    )
+                }
+                TextButton(onClick = onEditClick) {
+                    Text(if (hasTarget) "Edit" else "Set", color = StudyColors.FocusAccent)
+                }
+            }
+            if (hasTarget) {
+                val statusColor = if (progress.isReached) StudyColors.BreakAccent else StudyColors.FocusAccent
+                LinearProgressIndicator(
+                    progress = { progress.progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .padding(top = 4.dp),
+                    color = statusColor,
+                    trackColor = StudyColors.SurfaceMuted,
+                    strokeCap = StrokeCap.Round,
+                    drawStopIndicator = {},
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudyGoalsSheet(
     goals: List<SubjectStudyGoalProgress>,
     subjects: List<Subject>,
+    dailyTargetProgress: DailyStudyTargetProgress?,
     onOpenSubjects: () -> Unit,
     onAddGoal: (
         subjectId: String?,
@@ -1523,6 +1627,7 @@ private fun StudyGoalsSheet(
     ) -> Unit,
     onDeleteGoal: (goalId: String) -> Unit,
     onDismiss: () -> Unit,
+    onEditDailyTarget: () -> Unit,
 ) {
     var creatingGoal by remember { mutableStateOf(false) }
     var editingGoal by remember { mutableStateOf<SubjectStudyGoalProgress?>(null) }
@@ -1611,6 +1716,12 @@ private fun StudyGoalsSheet(
                             Text(if (subjects.isEmpty()) "Add subject" else "New Goal")
                         }
                     }
+
+                    // Daily Target inline entry (distinct from dated subject goals)
+                    DailyTargetInlineEntry(
+                        progress = dailyTargetProgress,
+                        onEditClick = onEditDailyTarget,
+                    )
 
                     if (goals.isEmpty()) {
                         Surface(
@@ -2103,4 +2214,140 @@ private fun StudyGoalEditorForm(
             }
         }
     }
+}
+
+@Composable
+private fun DailyStudyTargetReadout(progress: DailyStudyTargetProgress) {
+    val targetLabel = formatReadableDuration(progress.targetMinutes.toLong() * 60_000L)
+    val doneLabel = formatReadableDuration(progress.completedDurationMs)
+    val statusColor = if (progress.isReached) StudyColors.BreakAccent else StudyColors.FocusAccent
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = if (progress.isReached) {
+                "Daily target reached · $doneLabel / $targetLabel"
+            } else {
+                "Daily target · $doneLabel / $targetLabel"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = StudyColors.TextPrimary,
+        )
+        LinearProgressIndicator(
+            progress = { progress.progressFraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(999.dp)),
+            color = statusColor,
+            trackColor = StudyColors.SurfaceMuted,
+            strokeCap = StrokeCap.Round,
+            drawStopIndicator = {},
+        )
+    }
+}
+
+@Composable
+private fun DailyStudyTargetDialog(
+    currentTargetMinutes: Int?,
+    onSave: (hoursText: String, minutesText: String, onResult: (DailyTargetValidationResult) -> Unit) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initHours = ((currentTargetMinutes ?: 60) / 60).toString()
+    val initMinutes = ((currentTargetMinutes ?: 60) % 60).toString()
+    var hoursText by rememberSaveable { mutableStateOf(initHours) }
+    var minutesText by rememberSaveable { mutableStateOf(initMinutes) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val presets = remember { listOf("30m" to 30, "1h" to 60, "2h" to 120, "3h" to 180) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudyColors.SurfaceElevated,
+        title = {
+            Text(
+                text = "Daily Study Target",
+                style = MaterialTheme.typography.titleLarge,
+                color = StudyColors.TextPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Counts all saved sessions today across subjects and modes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(presets, key = { it.second }) { (label, mins) ->
+                        val curTotal = (hoursText.toIntOrNull() ?: 0) * 60 + (minutesText.toIntOrNull() ?: 0)
+                        FilterChip(
+                            selected = curTotal == mins,
+                            onClick = {
+                                hoursText = (mins / 60).toString()
+                                minutesText = (mins % 60).toString()
+                                errorText = null
+                            },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                                containerColor = StudyColors.Surface,
+                                labelColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = hoursText,
+                        onValueChange = { hoursText = it.filter(Char::isDigit).take(2); errorText = null },
+                        label = { Text("Hours") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = minutesText,
+                        onValueChange = { minutesText = it.filter(Char::isDigit).take(2); errorText = null },
+                        label = { Text("Min") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                errorText?.let { err ->
+                    Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+                }
+                if (currentTargetMinutes != null) {
+                    TextButton(onClick = onClear) {
+                        Text("Turn off daily target", color = StudyColors.TextSecondary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(hoursText, minutesText) { res ->
+                        if (res is DailyTargetValidationResult.Invalid) {
+                            errorText = res.message
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.FocusAccent,
+                    contentColor = StudyColors.Canvas,
+                ),
+            ) {
+                Text("Save", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = StudyColors.TextSecondary)
+            }
+        },
+    )
 }

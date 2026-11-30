@@ -242,7 +242,7 @@ fun SettingsScreen(
                 )
                 SettingsToggleRow(
                     title = "Auto-start breaks",
-                    subtitle = "Starts breaks after Pomodoro focus or Countdown completes.",
+                    subtitle = "After Pomodoro focus or Countdown ends.",
                     checked = prefs.effectiveAutoStartBreak,
                     onCheckedChange = { checked ->
                         onUpdateGlobalAutoTransitions(checked, prefs.effectiveAutoStartNextFocus)
@@ -251,17 +251,13 @@ fun SettingsScreen(
                 HorizontalDivider(color = StudyColors.BorderSubtle)
                 SettingsToggleRow(
                     title = "Auto-start next focus",
-                    subtitle = "Resumes Focus after timed breaks, starts next Pomodoro focus, or continues into Focus after a Countdown break.",
+                    subtitle = "After breaks, resumes Focus or starts next Pomodoro.",
                     checked = prefs.effectiveAutoStartNextFocus,
                     onCheckedChange = { checked ->
                         onUpdateGlobalAutoTransitions(prefs.effectiveAutoStartBreak, checked)
                     },
                 )
-                Text(
-                    text = "Applies globally across all presets. Explicit Finish always stops.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StudyColors.TextMuted,
-                )
+
             }
         }
 
@@ -289,21 +285,21 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Completion notifications",
+                            text = "Notifications",
                             style = MaterialTheme.typography.bodyLarge,
                             color = StudyColors.TextPrimary,
                         )
                         Text(
                             text = when (notificationAvailability) {
                                 NotificationAvailability.ENABLED -> "Enabled"
-                                NotificationAvailability.DENIED_API33_PLUS -> "Off — tap Enable for completion alerts"
-                                NotificationAvailability.DISABLED_IN_SYSTEM_SETTINGS -> "Disabled in Android notification settings"
+                                NotificationAvailability.DENIED_API33_PLUS -> "Off"
+                                NotificationAvailability.DISABLED_IN_SYSTEM_SETTINGS -> "Disabled in system settings"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (notificationAvailability == NotificationAvailability.ENABLED) {
                                 StudyColors.BreakAccent
                             } else {
-                                StudyColors.WarningAccent
+                                StudyColors.DangerAccent
                             },
                         )
                     }
@@ -365,21 +361,21 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Exact alarms",
+                            text = "Exact alarms (optional)",
                             style = MaterialTheme.typography.bodyLarge,
                             color = StudyColors.TextPrimary,
                         )
                         Text(
                             text = if (uiState.exactAlarmGranted) {
-                                "Allowed — background completions fire on time"
+                                "Allowed"
                             } else {
-                                "Inexact — Android may delay background alerts"
+                                "Off — may delay alerts"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (uiState.exactAlarmGranted) {
                                 StudyColors.BreakAccent
                             } else {
-                                StudyColors.WarningAccent
+                                StudyColors.DangerAccent
                             },
                         )
                     }
@@ -651,14 +647,14 @@ fun SettingsScreen(
                 }
                 SettingsToggleRow(
                     title = "Start sessions in Full Screen",
-                    subtitle = "Automatically open the full-screen clock when tapping Start in Focus, Pomodoro, or Countdown.",
+                    subtitle = "Open full-screen clock on Start.",
                     checked = appearance.startInFullScreenEnabled,
                     onCheckedChange = onSetStartInFullScreen,
                 )
                 SettingsToggleRow(
                     title = "Picture-in-Picture from Full Screen",
                     subtitle = if (deviceSupportsPip) {
-                        "Show a compact floating timer when pressing Home from an active or paused full-screen clock."
+                        "Floating timer when pressing Home from full screen."
                     } else {
                         "Picture-in-Picture is not supported on this device."
                     },
@@ -667,11 +663,7 @@ fun SettingsScreen(
                         if (deviceSupportsPip) onSetPipOnHomeFromFullScreen(enabled)
                     },
                 )
-                Text(
-                    text = "Timer durations & presets live on Focus. Clock font, background, and Keep screen on live in Full Screen.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StudyColors.TextMuted,
-                )
+
             }
         }
 
@@ -692,7 +684,7 @@ fun SettingsScreen(
                     color = StudyColors.TextPrimary,
                 )
                 Text(
-                    text = "Offline-only storage (no cloud or internet permission). Portable JSON backups include subjects, saved sessions, study goals, presets, settings, and supported custom media.",
+                    text = "Offline local storage. Backups include data, goals, presets, settings, and custom media.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = StudyColors.TextSecondary,
                 )

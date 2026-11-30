@@ -34,6 +34,7 @@ All app data stays inside Android's private app sandbox (`/data/data/com.studyti
    - Base timer settings (`focus_minutes`, `short_break_minutes`, `long_break_minutes`, `long_break_interval`, `custom_countdown_minutes`, `auto_start_break`, `auto_start_next_focus`).
    - Separate Pomodoro and Countdown presets (`pomodoro_presets_v2`, `active_pomodoro_preset_id_v2`, `countdown_presets_v2`, `active_countdown_preset_id_v2`, `presets_split_migrated_v2`; legacy `saved_presets_json` and `active_preset_id` materialized seamlessly on upgrade) and bounded temporary one-session override (`one_session_override_v1`, automatically cleared on single-session completion, finish early, skip break, reset, mode switch, or bulk erase).
    - Subject study goals (`subject_goals_v1`, supporting `v1` legacy 7-day rows and `v2` flexible-duration rows with `durationUnit`, `durationValue`, and stable `endAtWallMs`), automatically cleaned up when their subject is deleted or on bulk study-data erase.
+   - Optional daily study target (`daily_study_target_minutes`). The app computes progress from saved sessions for the current local day.
    - Convenience selection (`last_selected_subject_id`).
    - Appearance, clock style & screen settings (`theme_mode`, `accent_palette`, `keep_screen_on_while_running`, `clock_font_style`, `clock_background_style`, `has_custom_clock_background`, `clock_background_revision`, `pip_on_home_from_fullscreen`, `start_in_fullscreen`).
    - Global transition switches (`global_auto_start_break`, `global_auto_start_next_focus`) and completion alert settings (`completion_sound`, `completion_vibration_enabled`, `custom_sound_file_name`, `custom_sound_display_name`, `custom_sound_revision`).
@@ -51,7 +52,7 @@ All app data stays inside Android's private app sandbox (`/data/data/com.studyti
   - Metadata (`schemaVersion`, `format: "zaman-backup"`, `appPackage`, `appVersionName`, `exportedAtWallMs`, `exportedAtIsoUtc`, counts).
   - Logical `subjects` and saved `sessions` (stable IDs, exact millisecond `startedAtWallMs`/`endedAtWallMs`/`durationMs`, mode, status, subject linkage, topic, notes, manual flag) read inside a single consistent Room transaction.
   - Study goals (`goals`: both legacy `v1` 7-day rows and `v2` flexible-duration rows).
-  - Portable `settings`: base timer durations, global auto-start switches, independent Pomodoro & Countdown presets and active selections, last selected subject, appearance (theme, accent, keep-screen-on, clock font & background), and alert preferences (sound & vibration).
+  - Portable `settings`: base timer durations, global auto-start switches, independent Pomodoro and Countdown presets and selections, last selected subject, daily study target, appearance, display preferences, and alert preferences.
   - Optional bounded custom `media`: embedded base64 clock background photo (`<= 4 MB` JPEG) and custom alert audio clip (`<= 10 MB`, supported audio extensions only).
 - **Explicitly NOT exported**: OS notification/exact-alarm permission grants, `AlarmManager` schedules, active running/paused timer anchors, temporary one-session overrides, unsaved completion drafts, and ephemeral planner state.
 - **Settings > Backup & Data > Restore Backup** (`ActivityResultContracts.OpenDocument`):

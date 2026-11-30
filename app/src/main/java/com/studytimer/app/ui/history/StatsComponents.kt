@@ -238,13 +238,21 @@ fun StatsChartCard(
     stats: StudyStatisticsSnapshot,
     modifier: Modifier = Modifier,
 ) {
-    var granularity by rememberSaveable { mutableStateOf(ChartGranularity.DAILY) }
+    var monthGranularity by rememberSaveable { mutableStateOf(ChartGranularity.DAILY) }
+    var allTimeGranularity by rememberSaveable { mutableStateOf(ChartGranularity.WEEKLY) }
     var visualStyle by rememberSaveable { mutableStateOf(ChartVisualStyle.BARS) }
 
-    val series = remember(stats, granularity, visualStyle) {
+    val effectiveGranularity = when (stats.range) {
+        StatsRange.TODAY -> ChartGranularity.DAILY
+        StatsRange.THIS_WEEK -> ChartGranularity.DAILY
+        StatsRange.THIS_MONTH -> monthGranularity
+        StatsRange.ALL_TIME -> allTimeGranularity
+    }
+
+    val series = remember(stats, effectiveGranularity, visualStyle) {
         StudyStatisticsCalculator.resolveChartSeries(
             stats = stats,
-            granularity = granularity,
+            granularity = effectiveGranularity,
             visualStyle = visualStyle,
         )
     }
@@ -255,12 +263,12 @@ fun StatsChartCard(
         buckets.maxOfOrNull { it.totalDurationMs } ?: 0L
     }
     val hasAnyStudyTime = maxDurationMs > 0L
-    val bucketSetKey = remember(stats.range, granularity, visualStyle, buckets) {
+    val bucketSetKey = remember(stats.range, effectiveGranularity, visualStyle, buckets) {
         listOf(
             stats.range.name,
-            granularity.name,
+            effectiveGranularity.name,
             visualStyle.name,
-            buckets.map { it.startDate to it.endDateExclusive },
+            buckets.map { it.bucketKey },
         )
     }
     val defaultSelectedIndex = remember(bucketSetKey, hasAnyStudyTime) {
@@ -316,17 +324,33 @@ fun StatsChartCard(
                 }
             }
 
-            // Granularity switch (Daily vs Weekly bars) applies to multi-day ranges in Bars mode.
-            // Today strictly shows only Today in either view; Line view always shows daily points in range.
-            if (stats.range != StatsRange.TODAY && visualStyle == ChartVisualStyle.BARS) {
+            // Range-scoped granularity controls:
+            // - Today: always Hourly (no toggle)
+            // - This week: always Daily Mon–Sun (no toggle, no prev-week spill)
+            // - This month: Daily vs Weekly in Bars mode
+            // - All time: Weekly vs Monthly in both Bars and Line views
+            val granularityOptions = when {
+                stats.range == StatsRange.THIS_MONTH && visualStyle == ChartVisualStyle.BARS ->
+                    listOf(ChartGranularity.DAILY, ChartGranularity.WEEKLY)
+                stats.range == StatsRange.ALL_TIME ->
+                    listOf(ChartGranularity.WEEKLY, ChartGranularity.MONTHLY)
+                else -> emptyList()
+            }
+            if (granularityOptions.isNotEmpty()) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ChartGranularity.entries.forEachIndexed { index, item ->
+                    granularityOptions.forEachIndexed { index, item ->
                         SegmentedButton(
-                            selected = granularity == item,
-                            onClick = { granularity = item },
+                            selected = effectiveGranularity == item,
+                            onClick = {
+                                if (stats.range == StatsRange.THIS_MONTH) {
+                                    monthGranularity = item
+                                } else if (stats.range == StatsRange.ALL_TIME) {
+                                    allTimeGranularity = item
+                                }
+                            },
                             shape = SegmentedButtonDefaults.itemShape(
                                 index = index,
-                                count = ChartGranularity.entries.size,
+                                count = granularityOptions.size,
                             ),
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = StudyColors.SurfaceElevated,
@@ -428,7 +452,7 @@ fun StatsChartCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        itemsIndexed(buckets, key = { _, b -> "${b.startDate}_${b.endDateExclusive}" }) { index, bucket ->
+                        itemsIndexed(buckets, key = { _, b -> b.bucketKey }) { index, bucket ->
                             ChartBarColumn(
                                 bucket = bucket,
                                 maxDurationMs = maxDurationMs,
@@ -507,7 +531,7 @@ private fun ActivityLineChart(
                 .height(156.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            itemsIndexed(buckets, key = { _, b -> "line_${b.startDate}_${b.endDateExclusive}" }) { index, bucket ->
+            itemsIndexed(buckets, key = { _, b -> "line_${b.bucketKey}" }) { index, bucket ->
                 val prevFraction = buckets.getOrNull(index - 1)?.let {
                     if (maxDurationMs > 0L) (it.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f
                 }

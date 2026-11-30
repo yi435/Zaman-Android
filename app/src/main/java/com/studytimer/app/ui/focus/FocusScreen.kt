@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -63,6 +64,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -922,6 +924,8 @@ private fun FullScreenClockView(
     val scope = rememberCoroutineScope()
     val display = uiState.display
     val appearance = uiState.appearance
+    val configuration = LocalConfiguration.current
+    val compactTimerActions = configuration.screenWidthDp / configuration.fontScale < 360
 
     var controlsVisible by remember { mutableStateOf(false) }
     var activeChooser by remember { mutableStateOf(FullScreenChooser.NONE) }
@@ -1155,9 +1159,10 @@ private fun FullScreenClockView(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "Background",
+                                        text = if (isCompactWidth) "Bg" else "Background",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = StudyColors.TextPrimary,
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -1253,18 +1258,14 @@ private fun FullScreenClockView(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Keep screen on while running",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = StudyColors.TextPrimary,
-                                        )
-                                        Text(
-                                            text = "Active only while running in foreground",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = StudyColors.TextMuted,
-                                        )
-                                    }
+                                    Text(
+                                        text = "Keep screen on",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = StudyColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Switch(
                                         checked = appearance.keepScreenOnWhileRunning,
@@ -1279,8 +1280,8 @@ private fun FullScreenClockView(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    when (display.status) {
-                                        TimerStatus.IDLE -> {
+                                    when {
+                                        display.status == TimerStatus.IDLE -> {
                                             Button(
                                                 onClick = onStart,
                                                 modifier = Modifier.weight(1f),
@@ -1296,7 +1297,24 @@ private fun FullScreenClockView(
                                             }
                                         }
 
-                                        TimerStatus.RUNNING -> {
+                                        compactTimerActions -> {
+                                            val running = display.status == TimerStatus.RUNNING
+                                            FilledTonalIconButton(
+                                                onClick = if (running) onPause else onResume,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .semantics {
+                                                        contentDescription = if (running) "Pause" else "Resume"
+                                                    },
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = null,
+                                                )
+                                            }
+                                        }
+
+                                        display.status == TimerStatus.RUNNING -> {
                                             FilledTonalButton(
                                                 onClick = onPause,
                                                 modifier = Modifier.weight(1f),
@@ -1308,7 +1326,7 @@ private fun FullScreenClockView(
                                             }
                                         }
 
-                                        TimerStatus.PAUSED -> {
+                                        else -> {
                                             Button(
                                                 onClick = onResume,
                                                 modifier = Modifier.weight(1f),
@@ -1351,15 +1369,19 @@ private fun FullScreenClockView(
                                         ) {
                                             Text("Finish")
                                         }
-                                        FilledTonalButton(
+                                        Button(
                                             onClick = onFinishAndSave,
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = accent,
+                                                contentColor = onAccent,
+                                            ),
                                             modifier = Modifier.semantics {
                                                 contentDescription = "Finish and save"
                                             },
                                         ) {
-                                            Text("Save")
+                                            Text("Save", fontWeight = FontWeight.SemiBold, maxLines = 1)
                                         }
                                     }
                                 }
@@ -1405,36 +1427,26 @@ private fun FullScreenFontChooserStrip(
                             width = if (selected) 1.5.dp else 1.dp,
                             color = if (selected) StudyColors.FocusAccent else StudyColors.BorderSubtle,
                         ),
-                        modifier = Modifier.width(126.dp),
+                        modifier = Modifier
+                            .heightIn(min = 50.dp)
+                            .semantics {
+                                contentDescription = "${style.label} clock font"
+                            },
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        Box(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = previewTime,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = family,
-                                    fontSize = 22.sp,
+                                    fontSize = 20.sp,
                                     fontWeight = FontWeight.Normal,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = StudyColors.TextPrimary,
                                 maxLines = 1,
-                            )
-                            Text(
-                                text = style.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = StudyColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = style.subtitle,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                                color = StudyColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -1936,14 +1948,18 @@ private fun FocusActionControls(
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text("Finish", maxLines = 1)
                             }
-                            FilledTonalButton(
+                            Button(
                                 onClick = onFinishAndSave,
                                 modifier = Modifier.weight(1.25f),
                                 shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accent,
+                                    contentColor = onAccent,
+                                ),
                             ) {
                                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Finish & Save", maxLines = 1)
+                                Text("Finish & Save", maxLines = 1, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -2038,14 +2054,18 @@ private fun FocusActionControls(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("Finish", maxLines = 1)
                         }
-                        FilledTonalButton(
+                        Button(
                             onClick = onFinishAndSave,
                             modifier = Modifier.weight(1.25f),
                             shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = onAccent,
+                            ),
                         ) {
                             Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Finish & Save", maxLines = 1)
+                            Text("Finish & Save", maxLines = 1, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -2550,7 +2570,7 @@ private fun OpenBreakPickerSheet(
             color = StudyColors.TextPrimary,
         )
         Text(
-            text = "Pauses your open-ended Focus time while the break counts down. Break minutes are never added to your saved study duration.",
+            text = "Focus keeps counting until you tap Start Break.",
             style = MaterialTheme.typography.bodyMedium,
             color = StudyColors.TextSecondary,
         )

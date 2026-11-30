@@ -218,7 +218,8 @@ fun StudyTimerApp(
                     onSelectRange = historyViewModel::selectRange,
                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                     onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
-                    onOpenPlanner = { navController.navigate(ROUTE_COMPANION) },
+                    onSaveDailyTarget = historyViewModel::saveDailyStudyTarget,
+                    onClearDailyTarget = { historyViewModel.clearDailyStudyTarget() },
                     onAddSubjectGoal = historyViewModel::addSubjectGoal,
                     onUpdateSubjectGoal = historyViewModel::updateSubjectGoal,
                     onDeleteSubjectGoal = { id -> historyViewModel.deleteSubjectGoal(id) },
@@ -232,8 +233,6 @@ fun StudyTimerApp(
                 SessionHistoryScreen(
                     uiState = historyUiState,
                     onBack = { navController.popBackStack() },
-                    onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
-                    onAddManualSession = historyViewModel::addManualSession,
                     onUpdateSession = historyViewModel::updateSession,
                     onDeleteSession = { id -> historyViewModel.deleteSession(id) },
                 )

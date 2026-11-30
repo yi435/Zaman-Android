@@ -2,6 +2,11 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Daily Study Target, Chart Ranges, and Compact Phone Layout
+- Added an optional daily target under **Study Goals**. It appears in **Today** when enabled and is included in portable backups.
+- Added hourly chart buckets for Today, daily buckets for This week, and weekly or monthly buckets for All time. Added a calendar to manual logging with typed-date entry retained.
+- Shortened the History header, removed duplicate shortcuts and the planner entry, trimmed Settings copy, and kept full-screen pause and resume available on compact displays.
+
 ## Ongoing Timer Notification Actions, Native PiP & Active-Timer UI Discipline
 - Added a separate quiet ongoing timer channel (`timer_ongoing_status`, `IMPORTANCE_LOW`, silent/no vibration, event-driven OS chronometer, zero foreground service) with `Pause` (while running), `Resume` (while paused), and `Finish` (study phases only) routed through non-exported `TimerNotificationActionReceiver` with strict `TimerActionTarget(mode, phase, generation, segmentId)` validation (`PauseTargeted`, `ResumeTargeted`, `FinishStudy`) so stale taps cannot alter another phase or session and `Finish` leaves a draft quietly while clearing the active notification.
 - Added native Android Picture-in-Picture (`supportsPictureInPicture="true"`, zero overlay permission) when pressing Home from an active or paused full-screen clock (rendering a distraction-free same-state `PipClockView`), plus Settings toggles for PiP (default ON) and opt-in **Start sessions in Full Screen** across all modes (default OFF), both carried compatibly in `schemaVersion = 2` portable backups.
