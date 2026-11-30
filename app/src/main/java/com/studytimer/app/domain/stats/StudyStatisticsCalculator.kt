@@ -20,6 +20,22 @@ enum class StatsRange(val label: String) {
     ALL_TIME("All time"),
 }
 
+enum class ChartGranularity(val label: String) {
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+}
+
+enum class ChartVisualStyle(val label: String) {
+    BARS("Bars"),
+    LINE("Line"),
+}
+
+data class ResolvedChartSeries(
+    val buckets: List<TimeBucket>,
+    val caption: String,
+    val isLineChart: Boolean,
+)
+
 data class CalendarBounds(
     val startWallMs: Long?,
     val endWallMs: Long?,
@@ -49,6 +65,7 @@ data class TimeBucket(
 data class StudyStatisticsSnapshot(
     val range: StatsRange,
     val bounds: CalendarBounds,
+    val rangeDateLabel: String,
     val totalDurationMs: Long,
     val savedSessionCount: Int,
     val completedSessionCount: Int,
@@ -68,11 +85,13 @@ data class StudyStatisticsSnapshot(
  * Calendar rules:
  * - Uses local half-open calendar boundaries `[start, end)` via [LocalDate.atStartOfDay] so
  *   23-hour spring-forward and 25-hour fall-back DST days are handled accurately.
- * - Weeks always start on Monday ([DayOfWeek.MONDAY]).
+ * - Weeks always start on Monday ([DayOfWeek.MONDAY]) and run Mon–Sun.
  * - Each saved session's entire `durationMs` is attributed to its local completion date
  *   (`endedAtWallMs` in [zoneId]), matching [computeActualWeeklyMinutes].
  * - Total duration and average duration include all saved sessions in range; completed count
  *   counts sessions with [CompletionStatus.COMPLETED] (excluding [CompletionStatus.FINISHED_EARLY]).
+ * - Non-null existing `subjectId` values count under their respective subject; only `null` or
+ *   missing/deleted subject IDs attribute to `Unassigned`.
  */
 object StudyStatisticsCalculator {
 
@@ -85,8 +104,12 @@ object StudyStatisticsCalculator {
 
     private val DAY_SHORT_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE", Locale.US)
+    private val WEEKDAY_MONTH_DAY_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
     private val MONTH_DAY_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("MMM d", Locale.US)
+    private val MONTH_DAY_YEAR_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US)
     private val ACCESSIBLE_DATE_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE, MMM d, uuuu", Locale.US)
 
@@ -109,6 +132,111 @@ object StudyStatisticsCalculator {
         if (selectedIndex == null || bucketCount <= 0) return 0
         val clampedSelected = selectedIndex.coerceIn(0, bucketCount - 1)
         return (clampedSelected - leadingContext.coerceAtLeast(0)).coerceAtLeast(0)
+    }
+
+    /**
+     * Resolves the exact chart series and legible caption for the active range, granularity, and visual style:
+     * - `TODAY`: always shows strictly today (`dailyBuckets`, 1 day) in BOTH Bars and Line views.
+     * - `LINE`: always plots daily points strictly bounded to the selected range (`dailyBuckets`),
+     *   including when switching to Line while viewing weekly aggregate bars in `THIS_MONTH`.
+     * - `BARS` + `WEEKLY`: keeps the 4-week rolling bars for `THIS_WEEK`, clipped in-month weekly
+     *   aggregate bars for `THIS_MONTH`, and chronological weekly bars for `ALL_TIME`.
+     */
+    fun resolveChartSeries(
+        stats: StudyStatisticsSnapshot,
+        granularity: ChartGranularity,
+        visualStyle: ChartVisualStyle,
+    ): ResolvedChartSeries {
+        if (stats.range == StatsRange.TODAY) {
+            return ResolvedChartSeries(
+                buckets = stats.dailyBuckets,
+                caption = stats.rangeDateLabel,
+                isLineChart = visualStyle == ChartVisualStyle.LINE,
+            )
+        }
+
+        if (visualStyle == ChartVisualStyle.LINE) {
+            val caption = when (stats.range) {
+                StatsRange.THIS_WEEK -> "Daily points · ${stats.rangeDateLabel}"
+                StatsRange.THIS_MONTH -> "Daily points · ${stats.rangeDateLabel}"
+                StatsRange.ALL_TIME -> "Daily points · ${stats.rangeDateLabel}"
+                StatsRange.TODAY -> stats.rangeDateLabel
+            }
+            return ResolvedChartSeries(
+                buckets = stats.dailyBuckets,
+                caption = caption,
+                isLineChart = true,
+            )
+        }
+
+        return when (granularity) {
+            ChartGranularity.DAILY -> ResolvedChartSeries(
+                buckets = stats.dailyBuckets,
+                caption = stats.rangeDateLabel,
+                isLineChart = false,
+            )
+
+            ChartGranularity.WEEKLY -> when (stats.range) {
+                StatsRange.THIS_WEEK -> ResolvedChartSeries(
+                    buckets = stats.recentWeeklyTrendBuckets,
+                    caption = "Last 4 weeks (Mon–Sun)",
+                    isLineChart = false,
+                )
+
+                StatsRange.THIS_MONTH -> ResolvedChartSeries(
+                    buckets = stats.weeklyBuckets,
+                    caption = "Weekly totals · ${stats.rangeDateLabel}",
+                    isLineChart = false,
+                )
+
+                StatsRange.ALL_TIME -> ResolvedChartSeries(
+                    buckets = stats.weeklyBuckets,
+                    caption = "Weekly totals (Mon–Sun)",
+                    isLineChart = false,
+                )
+
+                StatsRange.TODAY -> ResolvedChartSeries(
+                    buckets = stats.dailyBuckets,
+                    caption = stats.rangeDateLabel,
+                    isLineChart = false,
+                )
+            }
+        }
+    }
+
+    fun formatRangeDateLabel(
+        range: StatsRange,
+        bounds: CalendarBounds,
+        dailyBuckets: List<TimeBucket>,
+        today: LocalDate,
+    ): String = when (range) {
+        StatsRange.TODAY -> (bounds.startDate ?: today).format(ACCESSIBLE_DATE_FORMAT)
+
+        StatsRange.THIS_WEEK -> {
+            val start = bounds.startDate ?: today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val endIncl = (bounds.endDateExclusive ?: start.plusWeeks(1)).minusDays(1)
+            "${start.format(WEEKDAY_MONTH_DAY_FORMAT)} – ${endIncl.format(WEEKDAY_MONTH_DAY_FORMAT)}"
+        }
+
+        StatsRange.THIS_MONTH -> {
+            val start = bounds.startDate ?: today.withDayOfMonth(1)
+            val endIncl = (bounds.endDateExclusive ?: start.plusMonths(1)).minusDays(1)
+            "${start.format(MONTH_DAY_FORMAT)} – ${endIncl.format(MONTH_DAY_YEAR_FORMAT)}"
+        }
+
+        StatsRange.ALL_TIME -> {
+            if (dailyBuckets.isEmpty()) {
+                "All saved sessions"
+            } else {
+                val first = dailyBuckets.first().startDate
+                val last = dailyBuckets.last().startDate
+                if (first == last) {
+                    first.format(MONTH_DAY_YEAR_FORMAT)
+                } else {
+                    "${first.format(MONTH_DAY_YEAR_FORMAT)} – ${last.format(MONTH_DAY_YEAR_FORMAT)}"
+                }
+            }
+        }
     }
 
     fun computeBounds(
@@ -237,9 +365,17 @@ object StudyStatisticsCalculator {
             zoneId = zoneId,
         )
 
+        val rangeDateLabel = formatRangeDateLabel(
+            range = range,
+            bounds = bounds,
+            dailyBuckets = dailyBuckets,
+            today = today,
+        )
+
         return StudyStatisticsSnapshot(
             range = range,
             bounds = bounds,
+            rangeDateLabel = rangeDateLabel,
             totalDurationMs = totalDurationMs,
             savedSessionCount = savedCount,
             completedSessionCount = completedCount,
@@ -391,17 +527,40 @@ object StudyStatisticsCalculator {
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         }
 
+        if (range == StatsRange.THIS_MONTH) {
+            val monthStart = bounds.startDate ?: currentMonday
+            val monthEndExcl = bounds.endDateExclusive ?: monthStart.plusMonths(1)
+            val monthEndIncl = monthEndExcl.minusDays(1)
+            val firstMonday = monthStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val lastMonday = monthEndIncl.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val weekCount = ChronoUnit.WEEKS.between(firstMonday, lastMonday) + 1L
+            return (0L until weekCount).map { offset ->
+                val monday = firstMonday.plusWeeks(offset)
+                val items = byWeekMonday[monday].orEmpty()
+                // Clip edge weeks strictly within [monthStart, monthEndExcl) so labels & dates never leak outside the month
+                val clippedStart = if (monday.isBefore(monthStart)) monthStart else monday
+                val rawEndIncl = monday.plusDays(6)
+                val clippedEndIncl = if (rawEndIncl.isAfter(monthEndIncl)) monthEndIncl else rawEndIncl
+                val clippedEndExcl = clippedEndIncl.plusDays(1)
+                val accessibleLabel = if (clippedStart == clippedEndIncl) {
+                    clippedStart.format(MONTH_DAY_YEAR_FORMAT)
+                } else {
+                    "${clippedStart.format(MONTH_DAY_FORMAT)} – ${clippedEndIncl.format(MONTH_DAY_YEAR_FORMAT)}"
+                }
+                TimeBucket(
+                    startDate = clippedStart,
+                    endDateExclusive = clippedEndExcl,
+                    shortLabel = clippedStart.format(MONTH_DAY_FORMAT),
+                    accessibleLabel = accessibleLabel,
+                    totalDurationMs = items.sumOf { it.durationMs.coerceAtLeast(0L) },
+                    sessionCount = items.size,
+                    isCurrent = monday == currentMonday,
+                )
+            }
+        }
+
         val mondays: List<LocalDate> = when (range) {
             StatsRange.TODAY, StatsRange.THIS_WEEK -> listOf(currentMonday)
-            StatsRange.THIS_MONTH -> {
-                val monthStart = bounds.startDate ?: currentMonday
-                val monthEndIncl = (bounds.endDateExclusive ?: monthStart.plusMonths(1)).minusDays(1)
-                val firstMonday = monthStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                val lastMonday = monthEndIncl.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                val weekCount = ChronoUnit.WEEKS.between(firstMonday, lastMonday) + 1L
-                (0L until weekCount).map { firstMonday.plusWeeks(it) }
-            }
-
             StatsRange.ALL_TIME -> {
                 if (byWeekMonday.isEmpty()) {
                     emptyList()
@@ -417,6 +576,7 @@ object StudyStatisticsCalculator {
                     }
                 }
             }
+            StatsRange.THIS_MONTH -> emptyList()
         }
 
         return mondays.map { monday ->

@@ -306,4 +306,112 @@ class StudyStatisticsCalculatorTest {
             assertEquals(30L * 60_000L, snap.subjectBreakdown.single().totalDurationMs)
         }
     }
+
+    @Test
+    fun mondayNov30RolloverDisplaysExactRangeDatesAndClipsMonthEdgeWeeklyBuckets() {
+        val zone = ZoneOffset.UTC
+        // Monday, Nov 30, 2026 14:00 UTC -> Sunday Nov 29 belongs to prior Mon–Sun week (Nov 23–29)
+        val mondayNov30 = LocalDateTime.of(2026, 11, 30, 14, 0).toInstant(zone).toEpochMilli()
+        val nov1 = LocalDateTime.of(2026, 11, 1, 10, 0).toInstant(zone).toEpochMilli()
+        val sundayNov29 = LocalDateTime.of(2026, 11, 29, 21, 0).toInstant(zone).toEpochMilli()
+        val mondayMorningNov30 = LocalDateTime.of(2026, 11, 30, 9, 0).toInstant(zone).toEpochMilli()
+        val oct31 = LocalDateTime.of(2026, 10, 31, 22, 0).toInstant(zone).toEpochMilli()
+
+        val sessions = listOf(
+            session("oct31", oct31, 45L * 60_000L),
+            session("nov1", nov1, 20L * 60_000L),
+            session("sun29", sundayNov29, 50L * 60_000L),
+            session("mon30", mondayMorningNov30, 30L * 60_000L),
+        )
+
+        val todaySnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.TODAY, mondayNov30, zone)
+        assertEquals("Mon, Nov 30, 2026", todaySnap.rangeDateLabel)
+        assertEquals(30L * 60_000L, todaySnap.totalDurationMs)
+
+        val weekSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_WEEK, mondayNov30, zone)
+        assertEquals("Mon, Nov 30 – Sun, Dec 6", weekSnap.rangeDateLabel)
+        // Sunday Nov 29 rolled into previous week; only Monday Nov 30 (30m) is in this week
+        assertEquals(30L * 60_000L, weekSnap.totalDurationMs)
+        assertEquals(1, weekSnap.savedSessionCount)
+
+        val monthSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_MONTH, mondayNov30, zone)
+        assertEquals("Nov 1 – Nov 30, 2026", monthSnap.rangeDateLabel)
+        assertEquals(100L * 60_000L, monthSnap.totalDurationMs) // Nov 1 (20) + Sun Nov 29 (50) + Mon Nov 30 (30)
+        // Edge weekly buckets MUST be clipped strictly within Nov 1..Nov 30 (never Oct 26 or Dec 6!)
+        assertEquals(LocalDate.of(2026, 11, 1), monthSnap.weeklyBuckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 11, 2), monthSnap.weeklyBuckets.first().endDateExclusive)
+        assertEquals("Nov 1", monthSnap.weeklyBuckets.first().shortLabel)
+        assertEquals(LocalDate.of(2026, 11, 30), monthSnap.weeklyBuckets.last().startDate)
+        assertEquals(LocalDate.of(2026, 12, 1), monthSnap.weeklyBuckets.last().endDateExclusive)
+        assertEquals("Nov 30", monthSnap.weeklyBuckets.last().shortLabel)
+        assertEquals(100L * 60_000L, monthSnap.weeklyBuckets.sumOf { it.totalDurationMs })
+
+        val allSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.ALL_TIME, mondayNov30, zone)
+        assertEquals("Oct 31, 2026 – Nov 30, 2026", allSnap.rangeDateLabel)
+    }
+
+    @Test
+    fun chartSeriesResolutionKeepsTodaySingleDayAndSwitchesLineChartToDailyPointsEvenFromWeeklyMonthBars() {
+        val zone = ZoneOffset.UTC
+        val mondayNov30 = LocalDateTime.of(2026, 11, 30, 14, 0).toInstant(zone).toEpochMilli()
+        val sessions = listOf(
+            session("nov10", LocalDateTime.of(2026, 11, 10, 10, 0).toInstant(zone).toEpochMilli(), 25L * 60_000L),
+            session("nov29", LocalDateTime.of(2026, 11, 29, 10, 0).toInstant(zone).toEpochMilli(), 40L * 60_000L),
+            session("nov30", LocalDateTime.of(2026, 11, 30, 10, 0).toInstant(zone).toEpochMilli(), 30L * 60_000L),
+        )
+
+        // 1. TODAY must show ONLY today (1 bucket) in BOTH Bars and Line views, regardless of weekly toggle!
+        val todaySnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.TODAY, mondayNov30, zone)
+        val todayBars = StudyStatisticsCalculator.resolveChartSeries(todaySnap, ChartGranularity.WEEKLY, ChartVisualStyle.BARS)
+        val todayLine = StudyStatisticsCalculator.resolveChartSeries(todaySnap, ChartGranularity.WEEKLY, ChartVisualStyle.LINE)
+        assertEquals(1, todayBars.buckets.size)
+        assertEquals(LocalDate.of(2026, 11, 30), todayBars.buckets.single().startDate)
+        assertEquals(1, todayLine.buckets.size)
+        assertEquals(LocalDate.of(2026, 11, 30), todayLine.buckets.single().startDate)
+
+        // 2. THIS_MONTH: Bars+Weekly uses clipped weekly aggregate bars; switching to Line shows strictly the 30 daily points!
+        val monthSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_MONTH, mondayNov30, zone)
+        val monthWeeklyBars = StudyStatisticsCalculator.resolveChartSeries(monthSnap, ChartGranularity.WEEKLY, ChartVisualStyle.BARS)
+        assertEquals(6, monthWeeklyBars.buckets.size)
+        assertEquals(LocalDate.of(2026, 11, 1), monthWeeklyBars.buckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 11, 30), monthWeeklyBars.buckets.last().startDate)
+
+        val monthLineFromWeekly = StudyStatisticsCalculator.resolveChartSeries(monthSnap, ChartGranularity.WEEKLY, ChartVisualStyle.LINE)
+        assertEquals(30, monthLineFromWeekly.buckets.size)
+        assertEquals(LocalDate.of(2026, 11, 1), monthLineFromWeekly.buckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 11, 30), monthLineFromWeekly.buckets.last().startDate)
+
+        // 3. THIS_WEEK: Bars+Weekly retains the 4-week rolling trend bars; Line shows strictly the 7 daily points of this week!
+        val weekSnap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_WEEK, mondayNov30, zone)
+        val weekBars = StudyStatisticsCalculator.resolveChartSeries(weekSnap, ChartGranularity.WEEKLY, ChartVisualStyle.BARS)
+        assertEquals(4, weekBars.buckets.size)
+        val weekLine = StudyStatisticsCalculator.resolveChartSeries(weekSnap, ChartGranularity.WEEKLY, ChartVisualStyle.LINE)
+        assertEquals(7, weekLine.buckets.size)
+        assertEquals(LocalDate.of(2026, 11, 30), weekLine.buckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 12, 6), weekLine.buckets.last().startDate)
+    }
+
+    @Test
+    fun dstMonthEdgeBucketsStayStrictlyInsideSelectedMonth() {
+        val nyZone = ZoneId.of("America/New_York")
+        // March 2026 in NY contains spring-forward DST (March 8) and starts on Sunday March 1
+        val midMarch = LocalDateTime.of(2026, 3, 15, 12, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val mar1 = LocalDateTime.of(2026, 3, 1, 9, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val mar8Dst = LocalDateTime.of(2026, 3, 8, 15, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val mar31 = LocalDateTime.of(2026, 3, 31, 22, 0).atZone(nyZone).toInstant().toEpochMilli()
+
+        val sessions = listOf(
+            session("m1", mar1, 20L * 60_000L),
+            session("m8", mar8Dst, 35L * 60_000L),
+            session("m31", mar31, 25L * 60_000L),
+        )
+        val snap = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.THIS_MONTH, midMarch, nyZone)
+        assertEquals(31, snap.dailyBuckets.size)
+        assertEquals(LocalDate.of(2026, 3, 1), snap.weeklyBuckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 3, 2), snap.weeklyBuckets.first().endDateExclusive)
+        assertEquals(LocalDate.of(2026, 3, 30), snap.weeklyBuckets.last().startDate)
+        assertEquals(LocalDate.of(2026, 4, 1), snap.weeklyBuckets.last().endDateExclusive)
+        assertEquals(80L * 60_000L, snap.weeklyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(80L * 60_000L, snap.dailyBuckets.sumOf { it.totalDurationMs })
+    }
 }

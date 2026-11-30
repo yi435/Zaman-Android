@@ -1,6 +1,7 @@
 package com.studytimer.app.ui.history
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
@@ -30,6 +31,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studytimer.app.domain.learning.WeeklyGoalProgress
+import com.studytimer.app.domain.stats.ChartGranularity
+import com.studytimer.app.domain.stats.ChartVisualStyle
 import com.studytimer.app.domain.stats.StatsRange
 import com.studytimer.app.domain.stats.StudyStatisticsCalculator
 import com.studytimer.app.domain.stats.StudyStatisticsSnapshot
@@ -54,11 +62,6 @@ import com.studytimer.app.domain.stats.SubjectBreakdownItem
 import com.studytimer.app.domain.stats.TimeBucket
 import com.studytimer.app.ui.theme.StudyColors
 import kotlin.math.roundToInt
-
-private enum class ChartGranularity(val label: String) {
-    DAILY("Daily"),
-    WEEKLY("Weekly"),
-}
 
 @Composable
 fun StatsRangeSelector(
@@ -96,7 +99,7 @@ fun StatsSummarySection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Clean total card: plain study time for the selected range
+        // Clean total card with exact range date window so Mon–Sun rollover is immediately legible
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -107,11 +110,24 @@ fun StatsSummarySection(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = stats.range.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = StudyColors.TextSecondary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stats.range.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StudyColors.TextSecondary,
+                    )
+                    Text(
+                        text = stats.rangeDateLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = if (stats.totalDurationMs == 0L) "0m" else formatReadableDuration(stats.totalDurationMs),
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 32.sp),
@@ -223,38 +239,27 @@ fun StatsChartCard(
     modifier: Modifier = Modifier,
 ) {
     var granularity by rememberSaveable { mutableStateOf(ChartGranularity.DAILY) }
-    val buckets: List<TimeBucket>
-    val caption: String
-    when (granularity) {
-        ChartGranularity.DAILY -> {
-            buckets = stats.dailyBuckets
-            caption = when (stats.range) {
-                StatsRange.TODAY -> "Today (local calendar day)"
-                StatsRange.THIS_WEEK -> "Mon–Sun (local calendar days)"
-                StatsRange.THIS_MONTH -> "Calendar days of this month"
-                StatsRange.ALL_TIME -> "Chronological days with saved sessions"
-            }
-        }
+    var visualStyle by rememberSaveable { mutableStateOf(ChartVisualStyle.BARS) }
 
-        ChartGranularity.WEEKLY -> {
-            val useRollingTrend = stats.range == StatsRange.TODAY || stats.range == StatsRange.THIS_WEEK
-            buckets = if (useRollingTrend) stats.recentWeeklyTrendBuckets else stats.weeklyBuckets
-            caption = if (useRollingTrend) {
-                "Last 4 weeks (Monday–Sunday)"
-            } else {
-                "Chronological weeks starting Monday"
-            }
-        }
+    val series = remember(stats, granularity, visualStyle) {
+        StudyStatisticsCalculator.resolveChartSeries(
+            stats = stats,
+            granularity = granularity,
+            visualStyle = visualStyle,
+        )
     }
+    val buckets = series.buckets
+    val caption = series.caption
 
     val maxDurationMs = remember(buckets) {
         buckets.maxOfOrNull { it.totalDurationMs } ?: 0L
     }
     val hasAnyStudyTime = maxDurationMs > 0L
-    val bucketSetKey = remember(stats.range, granularity, buckets) {
-        Triple(
-            stats.range,
-            granularity,
+    val bucketSetKey = remember(stats.range, granularity, visualStyle, buckets) {
+        listOf(
+            stats.range.name,
+            granularity.name,
+            visualStyle.name,
             buckets.map { it.startDate to it.endDateExclusive },
         )
     }
@@ -292,27 +297,48 @@ fun StatsChartCard(
                         color = StudyColors.TextMuted,
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChartVisualStyle.entries.forEach { style ->
+                        val selected = visualStyle == style
+                        FilterChip(
+                            selected = selected,
+                            onClick = { visualStyle = style },
+                            label = { Text(style.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                                containerColor = StudyColors.Canvas,
+                                labelColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
+                }
             }
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ChartGranularity.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = granularity == item,
-                        onClick = { granularity = item },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = ChartGranularity.entries.size,
-                        ),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = StudyColors.SurfaceElevated,
-                            activeContentColor = StudyColors.TextPrimary,
-                            inactiveContainerColor = StudyColors.Canvas,
-                            inactiveContentColor = StudyColors.TextSecondary,
-                            activeBorderColor = StudyColors.BorderSubtle,
-                            inactiveBorderColor = StudyColors.BorderSubtle,
-                        ),
-                    ) {
-                        Text(item.label)
+            // Granularity switch (Daily vs Weekly bars) applies to multi-day ranges in Bars mode.
+            // Today strictly shows only Today in either view; Line view always shows daily points in range.
+            if (stats.range != StatsRange.TODAY && visualStyle == ChartVisualStyle.BARS) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    ChartGranularity.entries.forEachIndexed { index, item ->
+                        SegmentedButton(
+                            selected = granularity == item,
+                            onClick = { granularity = item },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ChartGranularity.entries.size,
+                            ),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = StudyColors.SurfaceElevated,
+                                activeContentColor = StudyColors.TextPrimary,
+                                inactiveContainerColor = StudyColors.Canvas,
+                                inactiveContentColor = StudyColors.TextSecondary,
+                                activeBorderColor = StudyColors.BorderSubtle,
+                                inactiveBorderColor = StudyColors.BorderSubtle,
+                            ),
+                        ) {
+                            Text(item.label)
+                        }
                     }
                 }
             }
@@ -325,7 +351,7 @@ fun StatsChartCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "No study time recorded for this chart period.",
+                        text = "No study time recorded for ${stats.rangeDateLabel}.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = StudyColors.TextMuted,
                         textAlign = TextAlign.Center,
@@ -354,7 +380,16 @@ fun StatsChartCard(
                     }
                 }
 
-                if (buckets.size <= 7) {
+                if (series.isLineChart) {
+                    ActivityLineChart(
+                        buckets = buckets,
+                        maxDurationMs = maxDurationMs,
+                        selectedIndex = selectedIndex,
+                        defaultSelectedIndex = defaultSelectedIndex,
+                        bucketSetKey = bucketSetKey,
+                        onSelectIndex = { selectedIndex = it },
+                    )
+                } else if (buckets.size <= 7) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -406,6 +441,245 @@ fun StatsChartCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ActivityLineChart(
+    buckets: List<TimeBucket>,
+    maxDurationMs: Long,
+    selectedIndex: Int?,
+    defaultSelectedIndex: Int?,
+    bucketSetKey: Any,
+    onSelectIndex: (Int) -> Unit,
+) {
+    val accent = StudyColors.FocusAccent
+    val accentSoft = StudyColors.FocusAccent.copy(alpha = 0.20f)
+    val mutedDot = StudyColors.SurfaceElevated
+    val baselineColor = StudyColors.BorderSubtle
+    val dotCenter = StudyColors.Surface
+
+    if (buckets.size <= 7) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(156.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            buckets.forEachIndexed { index, bucket ->
+                val prevFraction = buckets.getOrNull(index - 1)?.let {
+                    if (maxDurationMs > 0L) (it.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                }
+                val nextFraction = buckets.getOrNull(index + 1)?.let {
+                    if (maxDurationMs > 0L) (it.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                }
+                LinePointColumn(
+                    bucket = bucket,
+                    fraction = if (maxDurationMs > 0L) (bucket.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                    prevFraction = prevFraction,
+                    nextFraction = nextFraction,
+                    selected = selectedIndex == index,
+                    accent = accent,
+                    accentSoft = accentSoft,
+                    mutedDot = mutedDot,
+                    baselineColor = baselineColor,
+                    dotCenter = dotCenter,
+                    onSelect = { onSelectIndex(index) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    } else {
+        val initialAnchor = remember(bucketSetKey) {
+            StudyStatisticsCalculator.initialScrollAnchorIndex(
+                selectedIndex = defaultSelectedIndex,
+                bucketCount = buckets.size,
+            )
+        }
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialAnchor)
+        LaunchedEffect(bucketSetKey) {
+            listState.scrollToItem(initialAnchor)
+        }
+        LazyRow(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(156.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            itemsIndexed(buckets, key = { _, b -> "line_${b.startDate}_${b.endDateExclusive}" }) { index, bucket ->
+                val prevFraction = buckets.getOrNull(index - 1)?.let {
+                    if (maxDurationMs > 0L) (it.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                }
+                val nextFraction = buckets.getOrNull(index + 1)?.let {
+                    if (maxDurationMs > 0L) (it.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                }
+                LinePointColumn(
+                    bucket = bucket,
+                    fraction = if (maxDurationMs > 0L) (bucket.totalDurationMs.toFloat() / maxDurationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                    prevFraction = prevFraction,
+                    nextFraction = nextFraction,
+                    selected = selectedIndex == index,
+                    accent = accent,
+                    accentSoft = accentSoft,
+                    mutedDot = mutedDot,
+                    baselineColor = baselineColor,
+                    dotCenter = dotCenter,
+                    onSelect = { onSelectIndex(index) },
+                    modifier = Modifier.width(44.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinePointColumn(
+    bucket: TimeBucket,
+    fraction: Float,
+    prevFraction: Float?,
+    nextFraction: Float?,
+    selected: Boolean,
+    accent: Color,
+    accentSoft: Color,
+    mutedDot: Color,
+    baselineColor: Color,
+    dotCenter: Color,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val valueLabel = if (bucket.totalDurationMs == 0L) "" else formatCompactBarValue(bucket.totalDurationMs)
+    val a11yValue = if (bucket.totalDurationMs == 0L) "0 minutes" else formatReadableDuration(bucket.totalDurationMs)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onSelect)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${bucket.accessibleLabel}: $a11yValue across ${bucket.sessionCount} sessions"
+            }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        Text(
+            text = valueLabel,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp),
+            color = if (selected) StudyColors.TextPrimary else StudyColors.TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.height(16.dp),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(96.dp),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val topPad = 10.dp.toPx()
+                val bottomPad = 10.dp.toPx()
+                val usableHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                val baseY = size.height - bottomPad
+                val midX = size.width / 2f
+
+                fun yFor(f: Float): Float = baseY - (f.coerceIn(0f, 1f) * usableHeight)
+
+                val currY = yFor(fraction)
+
+                // Subtle horizontal baseline
+                drawLine(
+                    color = baselineColor,
+                    start = Offset(0f, baseY),
+                    end = Offset(size.width, baseY),
+                    strokeWidth = 1.dp.toPx(),
+                )
+
+                val strokeWidth = 2.5.dp.toPx()
+                if (prevFraction != null) {
+                    val leftEdgeY = (yFor(prevFraction) + currY) / 2f
+                    val fillPath = Path().apply {
+                        moveTo(0f, baseY)
+                        lineTo(0f, leftEdgeY)
+                        lineTo(midX, currY)
+                        lineTo(midX, baseY)
+                        close()
+                    }
+                    drawPath(fillPath, color = accentSoft)
+                    drawLine(
+                        color = accent,
+                        start = Offset(0f, leftEdgeY),
+                        end = Offset(midX, currY),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                if (nextFraction != null) {
+                    val rightEdgeY = (currY + yFor(nextFraction)) / 2f
+                    val fillPath = Path().apply {
+                        moveTo(midX, baseY)
+                        lineTo(midX, currY)
+                        lineTo(size.width, rightEdgeY)
+                        lineTo(size.width, baseY)
+                        close()
+                    }
+                    drawPath(fillPath, color = accentSoft)
+                    drawLine(
+                        color = accent,
+                        start = Offset(midX, currY),
+                        end = Offset(size.width, rightEdgeY),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Point dot (highlighted ring when selected)
+                val center = Offset(midX, currY)
+                if (selected) {
+                    drawCircle(
+                        color = accent.copy(alpha = 0.28f),
+                        radius = 8.5.dp.toPx(),
+                        center = center,
+                    )
+                }
+                val dotRadius = if (selected) 5.dp.toPx() else if (bucket.totalDurationMs > 0L) 4.dp.toPx() else 3.dp.toPx()
+                val dotFill = when {
+                    selected -> accent
+                    bucket.totalDurationMs > 0L -> accent
+                    else -> mutedDot
+                }
+                drawCircle(
+                    color = dotFill,
+                    radius = dotRadius,
+                    center = center,
+                )
+                if (bucket.totalDurationMs == 0L && !selected) {
+                    drawCircle(
+                        color = baselineColor,
+                        radius = dotRadius,
+                        center = center,
+                        style = Stroke(width = 1.2.dp.toPx()),
+                    )
+                } else if (selected) {
+                    drawCircle(
+                        color = dotCenter,
+                        radius = 2.dp.toPx(),
+                        center = center,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = bucket.shortLabel,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 11.sp,
+                fontWeight = if (selected || bucket.isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (selected || bucket.isCurrent) StudyColors.TextPrimary else StudyColors.TextSecondary,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

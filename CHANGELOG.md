@@ -2,6 +2,12 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Readable Stats Ranges, Activity Line Chart & History Mode Filtering
+- Displayed exact local calendar range dates (`rangeDateLabel`) in Stats (e.g., `Mon, Nov 30 – Sun, Dec 6` for `This week`, `Nov 1 – Nov 30, 2026` for `This month`) so Monday–Sunday calendar-week rollovers are immediately legible.
+- Fixed `Today` activity charts to show strictly today in both **Bars** and **Line** views, clipped `This month` weekly edge buckets strictly within the selected month, and added a **Bars / Line** toggle plotting accessible daily points strictly within the active range (including when switching to **Line** from weekly aggregate month bars).
+- Kept one top **Study Goal** creation button (removing the duplicate lower `+ Add` and displaying the Study Goals card only when goals exist) and restyled **Log a session** to match the calm Reading Room palette.
+- Added `Focus` / `Pomodoro` / `Countdown` / `Manual` badges (`HistorySessionFilter`) in Recent Sessions and a matching mode filter chip bar (`All`, `Focus`, `Pomodoro`, `Countdown`, `Manual`) in **See all** Session History.
+
 ## Trimmed Settings, Global Transitions & Custom Alert Controls
 - Moved all named preset create/select/edit/delete and Base Default edit/reset (`25/5/15 · 30m`) controls into Focus mode's Pomodoro and Countdown duration sheets, removing the redundant timer preset and base duration cards from Settings.
 - Reorganized Settings with global `Auto-start breaks` / `Auto-start next focus` switches (upgrade-safe nullable overrides applying across all presets once toggled) and Notification / Exact Alarm controls near the top, direct `Subjects` shortcut, and a quiet `Data & privacy` drill-in hosting Export JSON and Erase Study Data.
