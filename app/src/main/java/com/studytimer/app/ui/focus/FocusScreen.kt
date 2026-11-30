@@ -119,10 +119,13 @@ import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.Subject
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
-import com.studytimer.app.domain.model.TimerPreset
+import com.studytimer.app.domain.model.CountdownPreset
+import com.studytimer.app.domain.model.PomodoroPreset
+import com.studytimer.app.domain.model.PomodoroTiming
 import com.studytimer.app.domain.model.TimerStatus
 import com.studytimer.app.domain.timer.TimerActionTarget
-import com.studytimer.app.domain.validation.TimerPresetValidationResult
+import com.studytimer.app.domain.validation.CountdownPresetValidationResult
+import com.studytimer.app.domain.validation.PomodoroPresetValidationResult
 import com.studytimer.app.ui.theme.StudyColors
 import com.studytimer.app.ui.theme.clockFontFamilyFor
 import com.studytimer.app.ui.theme.clockSurfaceSpecFor
@@ -156,7 +159,8 @@ fun FocusScreen(
     onSkipPhase: () -> Unit,
     onStopCycle: () -> Unit,
     onSelectMode: (TimerMode) -> Unit,
-    onSelectPreset: (String?) -> Unit,
+    onSelectPomodoroPreset: (String?) -> Unit,
+    onSelectCountdownPreset: (String?) -> Unit,
     onStartOpenBreak: (Int) -> Unit,
     onClearOneSessionOverride: () -> Unit,
     onSaveInlinePomodoro: (
@@ -174,27 +178,38 @@ fun FocusScreen(
         countdownMinutesText: String,
         onResult: (errorSummary: String?) -> Unit,
     ) -> Unit,
-    onCreatePreset: (
+    onCreatePomodoroPreset: (
         rawName: String,
         focusText: String,
         shortBreakText: String,
         longBreakText: String,
         intervalText: String,
-        countdownText: String,
-        onResult: (TimerPresetValidationResult) -> Unit,
+        onResult: (PomodoroPresetValidationResult) -> Unit,
     ) -> Unit,
-    onUpdatePreset: (
+    onUpdatePomodoroPreset: (
         presetId: String,
         rawName: String,
         focusText: String,
         shortBreakText: String,
         longBreakText: String,
         intervalText: String,
-        countdownText: String,
-        onResult: (TimerPresetValidationResult) -> Unit,
+        onResult: (PomodoroPresetValidationResult) -> Unit,
     ) -> Unit,
-    onDeletePreset: (String) -> Unit,
-    onResetBaseToClassic: () -> Unit,
+    onDeletePomodoroPreset: (String) -> Unit,
+    onResetBasePomodoroToClassic: () -> Unit,
+    onCreateCountdownPreset: (
+        rawName: String,
+        countdownMinutesText: String,
+        onResult: (CountdownPresetValidationResult) -> Unit,
+    ) -> Unit,
+    onUpdateCountdownPreset: (
+        presetId: String,
+        rawName: String,
+        countdownMinutesText: String,
+        onResult: (CountdownPresetValidationResult) -> Unit,
+    ) -> Unit,
+    onDeleteCountdownPreset: (String) -> Unit,
+    onResetBaseCountdownToClassic: () -> Unit,
     onDismissRecoveryNotice: () -> Unit,
     onDismissExactAlarmBanner: () -> Unit,
     onSaveDraft: (completionId: String, subjectId: String?, topic: String, notes: String) -> Unit,
@@ -224,9 +239,12 @@ fun FocusScreen(
     var showInlinePomodoroSheet by remember { mutableStateOf(false) }
     var showInlineCountdownSheet by remember { mutableStateOf(false) }
     var showOpenBreakPicker by remember { mutableStateOf(false) }
-    var showCreatePresetDialog by remember { mutableStateOf(false) }
-    var editingPreset by remember { mutableStateOf<TimerPreset?>(null) }
-    var deletingPreset by remember { mutableStateOf<TimerPreset?>(null) }
+    var showCreatePomodoroPreset by remember { mutableStateOf(false) }
+    var editingPomodoroPreset by remember { mutableStateOf<PomodoroPreset?>(null) }
+    var deletingPomodoroPreset by remember { mutableStateOf<PomodoroPreset?>(null) }
+    var showCreateCountdownPreset by remember { mutableStateOf(false) }
+    var editingCountdownPreset by remember { mutableStateOf<CountdownPreset?>(null) }
+    var deletingCountdownPreset by remember { mutableStateOf<CountdownPreset?>(null) }
 
     val isCompactWidth = LocalConfiguration.current.screenWidthDp < 360
     val appearance = uiState.appearance
@@ -411,7 +429,7 @@ fun FocusScreen(
                     val cfg = uiState.effectiveConfig
                     val sourceTag = when {
                         uiState.hasOneSessionOverride -> "This session"
-                        uiState.activePresetName != null -> uiState.activePresetName
+                        uiState.activePomodoroPresetName != null -> uiState.activePomodoroPresetName
                         else -> "Default"
                     }
                     InlineConfigTrigger(
@@ -425,7 +443,7 @@ fun FocusScreen(
                     Spacer(modifier = Modifier.height(18.dp))
                     val sourceTag = when {
                         uiState.hasOneSessionOverride -> "This session"
-                        uiState.activePresetName != null -> uiState.activePresetName
+                        uiState.activeCountdownPresetName != null -> uiState.activeCountdownPresetName
                         else -> "Default"
                     }
                     InlineConfigTrigger(
@@ -485,14 +503,14 @@ fun FocusScreen(
             InlinePomodoroEditorSheet(
                 uiState = uiState,
                 onSelectPreset = { id ->
-                    onSelectPreset(id)
+                    onSelectPomodoroPreset(id)
                     showInlinePomodoroSheet = false
                 },
-                onCreateNewPreset = { showCreatePresetDialog = true },
-                onEditPreset = { preset -> editingPreset = preset },
-                onDeletePreset = { preset -> deletingPreset = preset },
+                onCreateNewPreset = { showCreatePomodoroPreset = true },
+                onEditPreset = { preset -> editingPomodoroPreset = preset },
+                onDeletePreset = { preset -> deletingPomodoroPreset = preset },
                 onResetBaseToClassic = {
-                    onResetBaseToClassic()
+                    onResetBasePomodoroToClassic()
                     showInlinePomodoroSheet = false
                 },
                 onSave = { scope, presetName, focusTxt, shortTxt, longTxt, intervalTxt, onErr ->
@@ -509,7 +527,7 @@ fun FocusScreen(
         }
     }
 
-    // Inline Countdown editor sheet (one-session vs saved default/preset choice + preset management)
+    // Inline Countdown editor sheet (Countdown-only presets & defaults)
     if (showInlineCountdownSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -521,14 +539,14 @@ fun FocusScreen(
             InlineCountdownEditorSheet(
                 uiState = uiState,
                 onSelectPreset = { id ->
-                    onSelectPreset(id)
+                    onSelectCountdownPreset(id)
                     showInlineCountdownSheet = false
                 },
-                onCreateNewPreset = { showCreatePresetDialog = true },
-                onEditPreset = { preset -> editingPreset = preset },
-                onDeletePreset = { preset -> deletingPreset = preset },
+                onCreateNewPreset = { showCreateCountdownPreset = true },
+                onEditPreset = { preset -> editingCountdownPreset = preset },
+                onDeletePreset = { preset -> deletingCountdownPreset = preset },
                 onResetBaseToClassic = {
-                    onResetBaseToClassic()
+                    onResetBaseCountdownToClassic()
                     showInlineCountdownSheet = false
                 },
                 onSave = { scope, presetName, minutesText, onErr ->
@@ -545,55 +563,55 @@ fun FocusScreen(
         }
     }
 
-    if (showCreatePresetDialog) {
-        FocusPresetEditorDialog(
-            title = "New Preset",
+    if (showCreatePomodoroPreset) {
+        PomodoroPresetEditorDialog(
+            title = "New Pomodoro Preset",
             initialName = "",
-            initialConfig = uiState.effectiveConfig,
-            onDismiss = { showCreatePresetDialog = false },
-            onSubmit = { name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt, onRes ->
-                onCreatePreset(name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt) { res ->
+            initialTiming = uiState.effectiveConfig.pomodoroTiming,
+            onDismiss = { showCreatePomodoroPreset = false },
+            onSubmit = { name, focusTxt, shortTxt, longTxt, intervalTxt, onRes ->
+                onCreatePomodoroPreset(name, focusTxt, shortTxt, longTxt, intervalTxt) { res ->
                     onRes(res)
-                    if (res is TimerPresetValidationResult.Valid) {
-                        showCreatePresetDialog = false
+                    if (res is PomodoroPresetValidationResult.Valid) {
+                        showCreatePomodoroPreset = false
                     }
                 }
             },
         )
     }
 
-    editingPreset?.let { preset ->
-        FocusPresetEditorDialog(
-            title = "Edit Preset",
+    editingPomodoroPreset?.let { preset ->
+        PomodoroPresetEditorDialog(
+            title = "Edit Pomodoro Preset",
             initialName = preset.name,
-            initialConfig = preset.config,
-            onDismiss = { editingPreset = null },
-            onSubmit = { name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt, onRes ->
-                onUpdatePreset(preset.id, name, focusTxt, shortTxt, longTxt, intervalTxt, countdownTxt) { res ->
+            initialTiming = preset.timing,
+            onDismiss = { editingPomodoroPreset = null },
+            onSubmit = { name, focusTxt, shortTxt, longTxt, intervalTxt, onRes ->
+                onUpdatePomodoroPreset(preset.id, name, focusTxt, shortTxt, longTxt, intervalTxt) { res ->
                     onRes(res)
-                    if (res is TimerPresetValidationResult.Valid) {
-                        editingPreset = null
+                    if (res is PomodoroPresetValidationResult.Valid) {
+                        editingPomodoroPreset = null
                     }
                 }
             },
         )
     }
 
-    deletingPreset?.let { preset ->
+    deletingPomodoroPreset?.let { preset ->
         AlertDialog(
-            onDismissRequest = { deletingPreset = null },
+            onDismissRequest = { deletingPomodoroPreset = null },
             containerColor = StudyColors.Surface,
             titleContentColor = StudyColors.TextPrimary,
             textContentColor = StudyColors.TextSecondary,
-            title = { Text("Delete preset?") },
+            title = { Text("Delete Pomodoro preset?") },
             text = {
-                Text("Delete \"${preset.name}\"? Your Default (Base) timing remains intact.")
+                Text("Delete \"${preset.name}\"? Your Default Pomodoro timing and Countdown presets remain intact.")
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeletePreset(preset.id)
-                        deletingPreset = null
+                        onDeletePomodoroPreset(preset.id)
+                        deletingPomodoroPreset = null
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = StudyColors.DangerAccent,
@@ -604,7 +622,73 @@ fun FocusScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingPreset = null }) {
+                TextButton(onClick = { deletingPomodoroPreset = null }) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showCreateCountdownPreset) {
+        CountdownPresetEditorDialog(
+            title = "New Countdown Preset",
+            initialName = "",
+            initialMinutes = uiState.customCountdownMinutes,
+            onDismiss = { showCreateCountdownPreset = false },
+            onSubmit = { name, minsTxt, onRes ->
+                onCreateCountdownPreset(name, minsTxt) { res ->
+                    onRes(res)
+                    if (res is CountdownPresetValidationResult.Valid) {
+                        showCreateCountdownPreset = false
+                    }
+                }
+            },
+        )
+    }
+
+    editingCountdownPreset?.let { preset ->
+        CountdownPresetEditorDialog(
+            title = "Edit Countdown Preset",
+            initialName = preset.name,
+            initialMinutes = preset.minutes,
+            onDismiss = { editingCountdownPreset = null },
+            onSubmit = { name, minsTxt, onRes ->
+                onUpdateCountdownPreset(preset.id, name, minsTxt) { res ->
+                    onRes(res)
+                    if (res is CountdownPresetValidationResult.Valid) {
+                        editingCountdownPreset = null
+                    }
+                }
+            },
+        )
+    }
+
+    deletingCountdownPreset?.let { preset ->
+        AlertDialog(
+            onDismissRequest = { deletingCountdownPreset = null },
+            containerColor = StudyColors.Surface,
+            titleContentColor = StudyColors.TextPrimary,
+            textContentColor = StudyColors.TextSecondary,
+            title = { Text("Delete Countdown preset?") },
+            text = {
+                Text("Delete \"${preset.name}\"? Your Default Countdown duration and Pomodoro presets remain intact.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteCountdownPreset(preset.id)
+                        deletingCountdownPreset = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.DangerAccent,
+                        contentColor = StudyColors.OnDangerAccent,
+                    ),
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingCountdownPreset = null }) {
                     Text("Cancel", color = StudyColors.TextSecondary)
                 }
             },
@@ -1940,8 +2024,8 @@ private fun InlinePomodoroEditorSheet(
     uiState: FocusUiState,
     onSelectPreset: (String?) -> Unit,
     onCreateNewPreset: () -> Unit,
-    onEditPreset: (TimerPreset) -> Unit,
-    onDeletePreset: (TimerPreset) -> Unit,
+    onEditPreset: (PomodoroPreset) -> Unit,
+    onDeletePreset: (PomodoroPreset) -> Unit,
     onResetBaseToClassic: () -> Unit,
     onSave: (
         scope: InlineEditScope,
@@ -1995,7 +2079,7 @@ private fun InlinePomodoroEditorSheet(
             )
         }
 
-        FocusPresetSelectorSection(
+        PomodoroPresetSelectorSection(
             uiState = uiState,
             onSelectPreset = onSelectPreset,
             onCreateNewPreset = onCreateNewPreset,
@@ -2106,14 +2190,14 @@ private fun InlinePomodoroEditorSheet(
                     ),
                 )
             }
-            if (uiState.activePresetId != null && uiState.activePresetName != null) {
+            if (uiState.activePomodoroPresetId != null && uiState.activePomodoroPresetName != null) {
                 item(key = "scope_update_preset") {
                     FilterChip(
                         selected = scope == InlineEditScope.UPDATE_ACTIVE_PRESET,
                         onClick = { scope = InlineEditScope.UPDATE_ACTIVE_PRESET; errorMessage = null },
                         label = {
                             Text(
-                                text = "Update ${uiState.activePresetName}",
+                                text = "Update ${uiState.activePomodoroPresetName}",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(max = 160.dp),
@@ -2146,7 +2230,7 @@ private fun InlinePomodoroEditorSheet(
         val scopeExplanation = when (scope) {
             InlineEditScope.ONE_SESSION_ONLY -> "Applies to this Pomodoro focus and its immediate break, then reverts to your saved timing."
             InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default Pomodoro timing."
-            InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites saved preset \"${uiState.activePresetName ?: ""}\"."
+            InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites Pomodoro preset \"${uiState.activePomodoroPresetName ?: ""}\"."
             InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
         }
         Text(text = scopeExplanation, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextMuted)
@@ -2200,8 +2284,8 @@ private fun InlineCountdownEditorSheet(
     uiState: FocusUiState,
     onSelectPreset: (String?) -> Unit,
     onCreateNewPreset: () -> Unit,
-    onEditPreset: (TimerPreset) -> Unit,
-    onDeletePreset: (TimerPreset) -> Unit,
+    onEditPreset: (CountdownPreset) -> Unit,
+    onDeletePreset: (CountdownPreset) -> Unit,
     onResetBaseToClassic: () -> Unit,
     onSave: (
         scope: InlineEditScope,
@@ -2240,7 +2324,7 @@ private fun InlineCountdownEditorSheet(
             )
         }
 
-        FocusPresetSelectorSection(
+        CountdownPresetSelectorSection(
             uiState = uiState,
             onSelectPreset = onSelectPreset,
             onCreateNewPreset = onCreateNewPreset,
@@ -2306,14 +2390,14 @@ private fun InlineCountdownEditorSheet(
                     ),
                 )
             }
-            if (uiState.activePresetId != null && uiState.activePresetName != null) {
+            if (uiState.activeCountdownPresetId != null && uiState.activeCountdownPresetName != null) {
                 item(key = "cd_upd") {
                     FilterChip(
                         selected = scope == InlineEditScope.UPDATE_ACTIVE_PRESET,
                         onClick = { scope = InlineEditScope.UPDATE_ACTIVE_PRESET; errorMessage = null },
                         label = {
                             Text(
-                                text = "Update ${uiState.activePresetName}",
+                                text = "Update ${uiState.activeCountdownPresetName}",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(max = 160.dp),
@@ -2347,7 +2431,7 @@ private fun InlineCountdownEditorSheet(
             text = when (scope) {
                 InlineEditScope.ONE_SESSION_ONLY -> "Applies to this countdown only, then reverts to your saved default."
                 InlineEditScope.SAVE_TO_DEFAULT -> "Updates your app-wide Default countdown duration."
-                InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites saved preset \"${uiState.activePresetName ?: ""}\"."
+                InlineEditScope.UPDATE_ACTIVE_PRESET -> "Overwrites Countdown preset \"${uiState.activeCountdownPresetName ?: ""}\"."
                 InlineEditScope.SAVE_AS_NEW_PRESET -> "Saves a new named preset and selects it."
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -2981,12 +3065,12 @@ private fun formatDuration(durationMs: Long, countUp: Boolean): String {
 }
 
 @Composable
-private fun FocusPresetSelectorSection(
+private fun PomodoroPresetSelectorSection(
     uiState: FocusUiState,
     onSelectPreset: (String?) -> Unit,
     onCreateNewPreset: () -> Unit,
-    onEditPreset: (TimerPreset) -> Unit,
-    onDeletePreset: (TimerPreset) -> Unit,
+    onEditPreset: (PomodoroPreset) -> Unit,
+    onDeletePreset: (PomodoroPreset) -> Unit,
     onResetBaseToClassic: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2996,7 +3080,7 @@ private fun FocusPresetSelectorSection(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Defaults & Presets",
+                text = "Pomodoro Presets",
                 style = MaterialTheme.typography.labelLarge,
                 color = StudyColors.TextSecondary,
             )
@@ -3016,7 +3100,7 @@ private fun FocusPresetSelectorSection(
             }
         }
 
-        val isBaseActive = uiState.activePresetId == null && !uiState.hasOneSessionOverride
+        val isBaseActive = uiState.activePomodoroPresetId == null && !uiState.hasOneSessionOverride
         Surface(
             onClick = { onSelectPreset(null) },
             shape = RoundedCornerShape(12.dp),
@@ -3034,15 +3118,15 @@ private fun FocusPresetSelectorSection(
                     color = StudyColors.TextPrimary,
                 )
                 Text(
-                    text = uiState.baseConfig.summaryText(),
+                    text = uiState.baseConfig.pomodoroTiming.summaryText(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = StudyColors.TextSecondary,
                 )
             }
         }
 
-        uiState.presets.forEach { preset ->
-            val selected = uiState.activePresetId == preset.id && !uiState.hasOneSessionOverride
+        uiState.pomodoroPresets.forEach { preset ->
+            val selected = uiState.activePomodoroPresetId == preset.id && !uiState.hasOneSessionOverride
             Surface(
                 onClick = { onSelectPreset(preset.id) },
                 shape = RoundedCornerShape(12.dp),
@@ -3069,7 +3153,7 @@ private fun FocusPresetSelectorSection(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = preset.config.summaryText(),
+                            text = preset.timing.summaryText(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = StudyColors.TextSecondary,
                             maxLines = 1,
@@ -3083,7 +3167,7 @@ private fun FocusPresetSelectorSection(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Edit preset ${preset.name}",
+                                contentDescription = "Edit Pomodoro preset ${preset.name}",
                                 tint = StudyColors.TextSecondary,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -3094,7 +3178,7 @@ private fun FocusPresetSelectorSection(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete preset ${preset.name}",
+                                contentDescription = "Delete Pomodoro preset ${preset.name}",
                                 tint = StudyColors.DangerAccent,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -3107,10 +3191,136 @@ private fun FocusPresetSelectorSection(
 }
 
 @Composable
-private fun FocusPresetEditorDialog(
+private fun CountdownPresetSelectorSection(
+    uiState: FocusUiState,
+    onSelectPreset: (String?) -> Unit,
+    onCreateNewPreset: () -> Unit,
+    onEditPreset: (CountdownPreset) -> Unit,
+    onDeletePreset: (CountdownPreset) -> Unit,
+    onResetBaseToClassic: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Countdown Presets",
+                style = MaterialTheme.typography.labelLarge,
+                color = StudyColors.TextSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onResetBaseToClassic,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Reset 30m", color = StudyColors.TextSecondary)
+                }
+                TextButton(
+                    onClick = onCreateNewPreset,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("+ New Preset", color = StudyColors.FocusAccent)
+                }
+            }
+        }
+
+        val isBaseActive = uiState.activeCountdownPresetId == null && !uiState.hasOneSessionOverride
+        Surface(
+            onClick = { onSelectPreset(null) },
+            shape = RoundedCornerShape(12.dp),
+            color = if (isBaseActive) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+            border = BorderStroke(
+                width = if (isBaseActive) 1.5.dp else 1.dp,
+                color = if (isBaseActive) StudyColors.FocusAccent else StudyColors.BorderSubtle,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    text = if (isBaseActive) "Default (Base) · Active" else "Default (Base)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StudyColors.TextPrimary,
+                )
+                Text(
+                    text = "${uiState.baseConfig.customCountdownMinutes} min",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                )
+            }
+        }
+
+        uiState.countdownPresets.forEach { preset ->
+            val selected = uiState.activeCountdownPresetId == preset.id && !uiState.hasOneSessionOverride
+            Surface(
+                onClick = { onSelectPreset(preset.id) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) StudyColors.FocusAccent else StudyColors.BorderSubtle,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (selected) "${preset.name} · Active" else preset.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StudyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = preset.summaryText(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StudyColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row {
+                        IconButton(
+                            onClick = { onEditPreset(preset) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit Countdown preset ${preset.name}",
+                                tint = StudyColors.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { onDeletePreset(preset) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete Countdown preset ${preset.name}",
+                                tint = StudyColors.DangerAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PomodoroPresetEditorDialog(
     title: String,
     initialName: String,
-    initialConfig: com.studytimer.app.domain.model.TimerConfig,
+    initialTiming: PomodoroTiming,
     onDismiss: () -> Unit,
     onSubmit: (
         name: String,
@@ -3118,17 +3328,15 @@ private fun FocusPresetEditorDialog(
         shortBreakText: String,
         longBreakText: String,
         intervalText: String,
-        countdownText: String,
-        onResult: (TimerPresetValidationResult) -> Unit,
+        onResult: (PomodoroPresetValidationResult) -> Unit,
     ) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
-    var focusText by rememberSaveable { mutableStateOf(initialConfig.focusMinutes.toString()) }
-    var shortText by rememberSaveable { mutableStateOf(initialConfig.shortBreakMinutes.toString()) }
-    var longText by rememberSaveable { mutableStateOf(initialConfig.longBreakMinutes.toString()) }
-    var intervalText by rememberSaveable { mutableStateOf(initialConfig.longBreakInterval.toString()) }
-    var countdownText by rememberSaveable { mutableStateOf(initialConfig.customCountdownMinutes.toString()) }
-    var errors by remember { mutableStateOf<TimerPresetValidationResult.Invalid?>(null) }
+    var focusText by rememberSaveable { mutableStateOf(initialTiming.focusMinutes.toString()) }
+    var shortText by rememberSaveable { mutableStateOf(initialTiming.shortBreakMinutes.toString()) }
+    var longText by rememberSaveable { mutableStateOf(initialTiming.longBreakMinutes.toString()) }
+    var intervalText by rememberSaveable { mutableStateOf(initialTiming.longBreakInterval.toString()) }
+    var errors by remember { mutableStateOf<PomodoroPresetValidationResult.Invalid?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3190,21 +3398,11 @@ private fun FocusPresetEditorDialog(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                OutlinedTextField(
-                    value = countdownText,
-                    onValueChange = { countdownText = it.filter(Char::isDigit); errors = errors?.copy(countdownError = null) },
-                    label = { Text("Countdown (m)") },
-                    singleLine = true,
-                    isError = errors?.countdownError != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 val firstNumericErr = listOfNotNull(
                     errors?.focusError,
                     errors?.shortBreakError,
                     errors?.longBreakError,
                     errors?.intervalError,
-                    errors?.countdownError,
                 ).firstOrNull()
                 if (firstNumericErr != null) {
                     Text(firstNumericErr, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
@@ -3214,8 +3412,78 @@ private fun FocusPresetEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSubmit(name, focusText, shortText, longText, intervalText, countdownText) { res ->
-                        if (res is TimerPresetValidationResult.Invalid) {
+                    onSubmit(name, focusText, shortText, longText, intervalText) { res ->
+                        if (res is PomodoroPresetValidationResult.Invalid) {
+                            errors = res
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = StudyColors.FocusAccent,
+                    contentColor = StudyColors.OnFocusAccent,
+                ),
+            ) {
+                Text("Save", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = StudyColors.TextSecondary)
+            }
+        },
+    )
+}
+
+@Composable
+private fun CountdownPresetEditorDialog(
+    title: String,
+    initialName: String,
+    initialMinutes: Int,
+    onDismiss: () -> Unit,
+    onSubmit: (
+        name: String,
+        countdownMinutesText: String,
+        onResult: (CountdownPresetValidationResult) -> Unit,
+    ) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var minutesText by rememberSaveable { mutableStateOf(initialMinutes.toString()) }
+    var errors by remember { mutableStateOf<CountdownPresetValidationResult.Invalid?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudyColors.Surface,
+        titleContentColor = StudyColors.TextPrimary,
+        textContentColor = StudyColors.TextPrimary,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errors = errors?.copy(nameError = null) },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    isError = errors?.nameError != null,
+                    supportingText = errors?.nameError?.let { msg -> { Text(msg, color = StudyColors.DangerAccent) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = minutesText,
+                    onValueChange = { minutesText = it.filter(Char::isDigit); errors = errors?.copy(countdownError = null) },
+                    label = { Text("Minutes (1–240)") },
+                    singleLine = true,
+                    isError = errors?.countdownError != null,
+                    supportingText = errors?.countdownError?.let { msg -> { Text(msg, color = StudyColors.DangerAccent) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSubmit(name, minutesText) { res ->
+                        if (res is CountdownPresetValidationResult.Invalid) {
                             errors = res
                         }
                     }

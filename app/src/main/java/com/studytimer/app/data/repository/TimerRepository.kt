@@ -2,6 +2,9 @@ package com.studytimer.app.data.repository
 
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.CompletionSound
+import com.studytimer.app.domain.model.CountdownPreset
+import com.studytimer.app.domain.model.PomodoroPreset
+import com.studytimer.app.domain.model.PomodoroTiming
 
 import androidx.room.withTransaction
 import com.studytimer.app.data.db.ActiveTimerStateEntity
@@ -138,15 +141,8 @@ class TimerRepository(
         syncIdlePolicy()
     }
 
-    suspend fun setCustomCountdownMinutes(minutes: Int) {
-        preferences.setCustomCountdownMinutes(minutes)
-        preferences.setOneSessionOverride(null)
-        syncIdlePolicy()
-    }
-
-    suspend fun updateBaseConfig(config: com.studytimer.app.domain.model.TimerConfig) {
-        preferences.updateBaseConfig(config)
-        preferences.setOneSessionOverride(null)
+    suspend fun clearOneSessionOverrideForMode(mode: TimerMode) {
+        preferences.clearOneSessionOverrideForMode(mode)
         syncIdlePolicy()
     }
 
@@ -155,41 +151,102 @@ class TimerRepository(
         syncIdlePolicy()
     }
 
-    suspend fun resetBaseConfigToClassic() {
-        preferences.resetBaseConfigToClassic()
-        preferences.setOneSessionOverride(null)
+    // --- Pomodoro-only defaults & presets (never touch Countdown presets, selection, or Countdown override) ---
+
+    suspend fun updateBasePomodoroTiming(timing: PomodoroTiming) {
+        preferences.updateBasePomodoroTiming(timing)
+        preferences.clearOneSessionOverrideForMode(TimerMode.POMODORO)
         syncIdlePolicy()
     }
 
-    suspend fun selectPreset(presetId: String?) {
-        preferences.selectPreset(presetId)
-        preferences.setOneSessionOverride(null)
+    suspend fun resetBasePomodoroToClassic() {
+        preferences.resetBasePomodoroToClassic()
+        preferences.selectPomodoroPreset(null)
+        preferences.clearOneSessionOverrideForMode(TimerMode.POMODORO)
         syncIdlePolicy()
     }
 
-    suspend fun createPreset(
+    suspend fun selectPomodoroPreset(presetId: String?) {
+        preferences.selectPomodoroPreset(presetId)
+        preferences.clearOneSessionOverrideForMode(TimerMode.POMODORO)
+        syncIdlePolicy()
+    }
+
+    suspend fun createPomodoroPreset(
         name: String,
-        config: com.studytimer.app.domain.model.TimerConfig,
+        timing: PomodoroTiming,
         activateImmediately: Boolean = true,
-    ): com.studytimer.app.domain.model.TimerPreset {
-        val created = preferences.createPreset(name, config, activateImmediately)
-        preferences.setOneSessionOverride(null)
+    ): PomodoroPreset {
+        val created = preferences.createPomodoroPreset(name, timing, activateImmediately)
+        if (activateImmediately) {
+            preferences.clearOneSessionOverrideForMode(TimerMode.POMODORO)
+        }
         syncIdlePolicy()
         return created
     }
 
-    suspend fun updatePreset(
+    suspend fun updatePomodoroPreset(
         presetId: String,
         name: String,
-        config: com.studytimer.app.domain.model.TimerConfig,
+        timing: PomodoroTiming,
     ): Boolean {
-        val ok = preferences.updatePreset(presetId, name, config)
+        val ok = preferences.updatePomodoroPreset(presetId, name, timing)
         if (ok) syncIdlePolicy()
         return ok
     }
 
-    suspend fun deletePreset(presetId: String): Boolean {
-        val ok = preferences.deletePreset(presetId)
+    suspend fun deletePomodoroPreset(presetId: String): Boolean {
+        val ok = preferences.deletePomodoroPreset(presetId)
+        if (ok) syncIdlePolicy()
+        return ok
+    }
+
+    // --- Countdown-only defaults & presets (never touch Pomodoro presets, selection, or Pomodoro override) ---
+
+    suspend fun updateBaseCountdownMinutes(minutes: Int) {
+        preferences.updateBaseCountdownMinutes(minutes)
+        preferences.clearOneSessionOverrideForMode(TimerMode.CUSTOM_COUNTDOWN)
+        syncIdlePolicy()
+    }
+
+    suspend fun resetBaseCountdownToClassic() {
+        preferences.resetBaseCountdownToClassic()
+        preferences.selectCountdownPreset(null)
+        preferences.clearOneSessionOverrideForMode(TimerMode.CUSTOM_COUNTDOWN)
+        syncIdlePolicy()
+    }
+
+    suspend fun selectCountdownPreset(presetId: String?) {
+        preferences.selectCountdownPreset(presetId)
+        preferences.clearOneSessionOverrideForMode(TimerMode.CUSTOM_COUNTDOWN)
+        syncIdlePolicy()
+    }
+
+    suspend fun createCountdownPreset(
+        name: String,
+        minutes: Int,
+        activateImmediately: Boolean = true,
+    ): CountdownPreset {
+        val created = preferences.createCountdownPreset(name, minutes, activateImmediately)
+        if (activateImmediately) {
+            preferences.clearOneSessionOverrideForMode(TimerMode.CUSTOM_COUNTDOWN)
+        }
+        syncIdlePolicy()
+        return created
+    }
+
+    suspend fun updateCountdownPreset(
+        presetId: String,
+        name: String,
+        minutes: Int,
+    ): Boolean {
+        val ok = preferences.updateCountdownPreset(presetId, name, minutes)
+        if (ok) syncIdlePolicy()
+        return ok
+    }
+
+    suspend fun deleteCountdownPreset(presetId: String): Boolean {
+        val ok = preferences.deleteCountdownPreset(presetId)
         if (ok) syncIdlePolicy()
         return ok
     }

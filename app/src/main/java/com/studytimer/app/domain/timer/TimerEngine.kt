@@ -103,10 +103,18 @@ class TimerEngine(
             currentOverride?.takeIf { it.mode == state.mode }
         }
 
-        val effectivePolicy = activeOverride?.config?.toPolicy()?.copy(
-            autoStartBreak = savedPolicy.autoStartBreak,
-            autoStartNextFocus = savedPolicy.autoStartNextFocus,
-        ) ?: savedPolicy
+        val effectivePolicy = when (activeOverride?.mode) {
+            TimerMode.POMODORO -> savedPolicy.copy(
+                focusDurationMs = activeOverride.config.focusMinutes * 60_000L,
+                shortBreakDurationMs = activeOverride.config.shortBreakMinutes * 60_000L,
+                longBreakDurationMs = activeOverride.config.longBreakMinutes * 60_000L,
+                longBreakInterval = activeOverride.config.longBreakInterval,
+            )
+            TimerMode.CUSTOM_COUNTDOWN -> savedPolicy.copy(
+                customCountdownDurationMs = activeOverride.config.customCountdownMinutes * 60_000L,
+            )
+            else -> savedPolicy
+        }
         val preserveArmedCountdownForNext = activeOverride != null &&
             activeOverride.mode == TimerMode.CUSTOM_COUNTDOWN &&
             activeOverride.stage == OneSessionStage.ARMED &&

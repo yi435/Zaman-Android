@@ -2,6 +2,11 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Separate Pomodoro and Countdown Presets
+- Split Pomodoro and Countdown into independent preset collections, active selections, mode-scoped validators/codecs (`PomodoroPresetCodec`, `CountdownPresetCodec`), and Focus duration sheets/dialogs (Pomodoro exposes only focus/short/long/cadence + `Reset 25/5/15`; Countdown exposes only minutes + `Reset 30m`).
+- Added idempotent `PresetSplitResolver` upgrade materialization so legacy mixed `v1` presets populate both Pomodoro and Countdown collections and preserve the prior active selection in both modes until each mode is changed individually, while keeping shared breaks sourced from saved Pomodoro break duration.
+- Added a physical Android phone APK/`adb install -r` setup section (`minSdk 26` and same-key upgrade data preservation) to `README.md`.
+
 ## Flexible Study Goal Durations (Preset & Custom Days)
 - Extended the single top **Study Goals** flow (`StudyGoalsSheet` + `StudyGoalEditorForm`) to support **1 day**, **7 days**, **1 month**, **3 months**, and **Custom days (1–365)** with live date-bounds preview and window-scaled numeric validation.
 - New `v2` goals count from exact creation time to the same local clock time N calendar days/months later via `ZonedDateTime` (month-end clamping & DST-safe) and persist a stable `endAtWallMs` across time-zone changes; legacy `v1` 7-day goals preserve their original calendar dates and progress seamlessly.

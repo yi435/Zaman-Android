@@ -2,6 +2,7 @@ package com.studytimer.app.data.prefs
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -22,7 +23,14 @@ import com.studytimer.app.domain.model.ThemeMode
 import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerPolicy
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
+import com.studytimer.app.domain.model.CountdownPreset
+import com.studytimer.app.domain.model.PomodoroPreset
+import com.studytimer.app.domain.model.PomodoroTiming
+import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPreset
+import com.studytimer.app.domain.validation.CountdownPresetCodec
+import com.studytimer.app.domain.validation.PomodoroPresetCodec
+import com.studytimer.app.domain.validation.PresetSplitResolver
 import com.studytimer.app.domain.model.OneSessionOverride
 import com.studytimer.app.domain.validation.OneSessionOverrideCodec
 import com.studytimer.app.domain.validation.TimerPresetCodec
@@ -67,14 +75,16 @@ class UserPreferencesRepository(
             autoStartBreak = prefs[KEY_AUTO_START_BREAK] ?: false,
             autoStartNextFocus = prefs[KEY_AUTO_START_NEXT_FOCUS] ?: false,
         )
-        val presets = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
-        val rawActiveId = prefs[KEY_ACTIVE_PRESET_ID]?.takeIf { it.isNotBlank() }
-        val resolvedActiveId = rawActiveId?.takeIf { id -> presets.any { it.id == id } }
         val oneSessionOverride = OneSessionOverrideCodec.decode(prefs[KEY_ONE_SESSION_OVERRIDE])
-        TimerPreferencesSnapshot(
+        PresetSplitResolver.resolve(
             baseConfig = baseConfig,
-            presets = presets,
-            activePresetId = resolvedActiveId,
+            splitMigrated = prefs[KEY_PRESETS_SPLIT_MIGRATED] ?: false,
+            rawPomodoroPresets = prefs[KEY_POMODORO_PRESETS],
+            rawActivePomodoroId = prefs[KEY_ACTIVE_POMODORO_PRESET_ID],
+            rawCountdownPresets = prefs[KEY_COUNTDOWN_PRESETS],
+            rawActiveCountdownId = prefs[KEY_ACTIVE_COUNTDOWN_PRESET_ID],
+            rawLegacyPresets = prefs[KEY_SAVED_PRESETS],
+            rawLegacyActiveId = prefs[KEY_ACTIVE_PRESET_ID],
             oneSessionOverride = oneSessionOverride,
             globalAutoStartBreak = prefs[KEY_GLOBAL_AUTO_START_BREAK],
             globalAutoStartNextFocus = prefs[KEY_GLOBAL_AUTO_START_NEXT_FOCUS],
@@ -122,38 +132,56 @@ class UserPreferencesRepository(
     suspend fun currentLastSelectedSubjectId(): String? = lastSelectedSubjectIdFlow.first()
 
     /**
-     * Adjusts the active configuration's custom countdown minutes (updates active preset if one
-     * is selected, or Base Settings when Default is active so Base Settings are never clobbered).
+     * Materializes legacy mixed v1 presets (`saved_presets_json` / `active_preset_id`) into the
+     * separate Pomodoro and Countdown DataStore keys once before any write, preserving both halves
+     * and the old active selection in both modes until each mode is changed individually.
      */
-    suspend fun setCustomCountdownMinutes(minutes: Int) {
+    private fun ensureSplitMaterialized(prefs: MutablePreferences) {
+        if (prefs[KEY_PRESETS_SPLIT_MIGRATED] == true) return
+        val split = PresetSplitResolver.materializeFromLegacy(
+            rawLegacyPresets = prefs[KEY_SAVED_PRESETS],
+            rawLegacyActiveId = prefs[KEY_ACTIVE_PRESET_ID],
+        )
+        if (split.pomodoroPresets.isNotEmpty()) {
+            prefs[KEY_POMODORO_PRESETS] = PomodoroPresetCodec.encode(split.pomodoroPresets)
+        }
+        if (split.activePomodoroPresetId != null) {
+            prefs[KEY_ACTIVE_POMODORO_PRESET_ID] = split.activePomodoroPresetId
+        }
+        if (split.countdownPresets.isNotEmpty()) {
+            prefs[KEY_COUNTDOWN_PRESETS] = CountdownPresetCodec.encode(split.countdownPresets)
+        }
+        if (split.activeCountdownPresetId != null) {
+            prefs[KEY_ACTIVE_COUNTDOWN_PRESET_ID] = split.activeCountdownPresetId
+        }
+        prefs[KEY_PRESETS_SPLIT_MIGRATED] = true
+    }
+
+    suspend fun updateBasePomodoroTiming(timing: PomodoroTiming) {
+        dataStore.edit { prefs ->
+            prefs[KEY_FOCUS_MINUTES] = timing.focusMinutes
+            prefs[KEY_SHORT_BREAK_MINUTES] = timing.shortBreakMinutes
+            prefs[KEY_LONG_BREAK_MINUTES] = timing.longBreakMinutes
+            prefs[KEY_LONG_BREAK_INTERVAL] = timing.longBreakInterval
+        }
+    }
+
+    suspend fun resetBasePomodoroToClassic() {
+        updateBasePomodoroTiming(PomodoroTiming.CLASSIC_DEFAULT)
+    }
+
+    suspend fun updateBaseCountdownMinutes(minutes: Int) {
         val clamped = minutes.coerceIn(
             TimerPresetValidator.MIN_COUNTDOWN_MINUTES,
             TimerPresetValidator.MAX_COUNTDOWN_MINUTES,
         )
         dataStore.edit { prefs ->
-            val presets = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
-            val activeId = prefs[KEY_ACTIVE_PRESET_ID]?.takeIf { id -> presets.any { it.id == id } }
-            if (activeId == null) {
-                prefs[KEY_CUSTOM_COUNTDOWN_MINUTES] = clamped
-            } else {
-                val updated = presets.map { p ->
-                    if (p.id == activeId) p.copy(config = p.config.copy(customCountdownMinutes = clamped)) else p
-                }
-                prefs[KEY_SAVED_PRESETS] = TimerPresetCodec.encode(updated)
-            }
+            prefs[KEY_CUSTOM_COUNTDOWN_MINUTES] = clamped
         }
     }
 
-    suspend fun updateBaseConfig(config: TimerConfig) {
-        dataStore.edit { prefs ->
-            prefs[KEY_FOCUS_MINUTES] = config.focusMinutes
-            prefs[KEY_SHORT_BREAK_MINUTES] = config.shortBreakMinutes
-            prefs[KEY_LONG_BREAK_MINUTES] = config.longBreakMinutes
-            prefs[KEY_LONG_BREAK_INTERVAL] = config.longBreakInterval
-            prefs[KEY_CUSTOM_COUNTDOWN_MINUTES] = config.customCountdownMinutes
-            prefs[KEY_AUTO_START_BREAK] = config.autoStartBreak
-            prefs[KEY_AUTO_START_NEXT_FOCUS] = config.autoStartNextFocus
-        }
+    suspend fun resetBaseCountdownToClassic() {
+        updateBaseCountdownMinutes(TimerConfig.CLASSIC_DEFAULT.customCountdownMinutes)
     }
 
     suspend fun updateGlobalAutoTransitions(
@@ -176,96 +204,185 @@ class UserPreferencesRepository(
         autoStartNextFocus = autoStartNextFocus,
     )
 
-    suspend fun resetBaseConfigToClassic() {
+    suspend fun selectPomodoroPreset(presetId: String?) {
         dataStore.edit { prefs ->
-            prefs[KEY_FOCUS_MINUTES] = TimerConfig.CLASSIC_DEFAULT.focusMinutes
-            prefs[KEY_SHORT_BREAK_MINUTES] = TimerConfig.CLASSIC_DEFAULT.shortBreakMinutes
-            prefs[KEY_LONG_BREAK_MINUTES] = TimerConfig.CLASSIC_DEFAULT.longBreakMinutes
-            prefs[KEY_LONG_BREAK_INTERVAL] = TimerConfig.CLASSIC_DEFAULT.longBreakInterval
-            prefs[KEY_CUSTOM_COUNTDOWN_MINUTES] = TimerConfig.CLASSIC_DEFAULT.customCountdownMinutes
-        }
-    }
-
-    suspend fun selectPreset(presetId: String?) {
-        dataStore.edit { prefs ->
+            ensureSplitMaterialized(prefs)
             if (presetId.isNullOrBlank()) {
-                prefs.remove(KEY_ACTIVE_PRESET_ID)
+                prefs.remove(KEY_ACTIVE_POMODORO_PRESET_ID)
             } else {
-                val presets = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
+                val presets = PomodoroPresetCodec.decode(prefs[KEY_POMODORO_PRESETS])
                 if (presets.any { it.id == presetId }) {
-                    prefs[KEY_ACTIVE_PRESET_ID] = presetId
+                    prefs[KEY_ACTIVE_POMODORO_PRESET_ID] = presetId
                 } else {
-                    prefs.remove(KEY_ACTIVE_PRESET_ID)
+                    prefs.remove(KEY_ACTIVE_POMODORO_PRESET_ID)
                 }
             }
         }
     }
 
-    suspend fun createPreset(
+    suspend fun createPomodoroPreset(
         name: String,
-        config: TimerConfig,
+        timing: PomodoroTiming,
         activateImmediately: Boolean = true,
-    ): TimerPreset {
-        val created = TimerPreset(
+    ): PomodoroPreset {
+        val created = PomodoroPreset(
             id = idGenerator(),
             name = name,
-            config = config,
+            timing = timing,
         )
         dataStore.edit { prefs ->
-            val current = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
-            prefs[KEY_SAVED_PRESETS] = TimerPresetCodec.encode(current + created)
+            ensureSplitMaterialized(prefs)
+            val current = PomodoroPresetCodec.decode(prefs[KEY_POMODORO_PRESETS])
+            prefs[KEY_POMODORO_PRESETS] = PomodoroPresetCodec.encode(current + created)
             if (activateImmediately) {
-                prefs[KEY_ACTIVE_PRESET_ID] = created.id
+                prefs[KEY_ACTIVE_POMODORO_PRESET_ID] = created.id
             }
         }
         return created
     }
 
-    suspend fun updatePreset(
+    suspend fun updatePomodoroPreset(
         presetId: String,
         name: String,
-        config: TimerConfig,
+        timing: PomodoroTiming,
     ): Boolean {
         var found = false
         dataStore.edit { prefs ->
-            val current = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
+            ensureSplitMaterialized(prefs)
+            val current = PomodoroPresetCodec.decode(prefs[KEY_POMODORO_PRESETS])
             val updated = current.map { existing ->
                 if (existing.id == presetId) {
                     found = true
-                    existing.copy(name = name, config = config)
+                    existing.copy(name = name, timing = timing)
                 } else {
                     existing
                 }
             }
             if (found) {
-                prefs[KEY_SAVED_PRESETS] = TimerPresetCodec.encode(updated)
+                prefs[KEY_POMODORO_PRESETS] = PomodoroPresetCodec.encode(updated)
             }
         }
         return found
     }
 
-    /**
-     * Deletes a saved preset without touching Base Settings. If the deleted preset was active,
-     * clears `active_preset_id` so Base Settings take effect cleanly.
-     */
-    suspend fun deletePreset(presetId: String): Boolean {
+    suspend fun deletePomodoroPreset(presetId: String): Boolean {
         var removed = false
         dataStore.edit { prefs ->
-            val current = TimerPresetCodec.decode(prefs[KEY_SAVED_PRESETS])
+            ensureSplitMaterialized(prefs)
+            val current = PomodoroPresetCodec.decode(prefs[KEY_POMODORO_PRESETS])
             val remaining = current.filterNot { it.id == presetId }
             removed = remaining.size != current.size
             if (removed) {
                 if (remaining.isEmpty()) {
-                    prefs.remove(KEY_SAVED_PRESETS)
+                    prefs.remove(KEY_POMODORO_PRESETS)
                 } else {
-                    prefs[KEY_SAVED_PRESETS] = TimerPresetCodec.encode(remaining)
+                    prefs[KEY_POMODORO_PRESETS] = PomodoroPresetCodec.encode(remaining)
                 }
-                if (prefs[KEY_ACTIVE_PRESET_ID] == presetId) {
-                    prefs.remove(KEY_ACTIVE_PRESET_ID)
+                if (prefs[KEY_ACTIVE_POMODORO_PRESET_ID] == presetId) {
+                    prefs.remove(KEY_ACTIVE_POMODORO_PRESET_ID)
                 }
             }
         }
         return removed
+    }
+
+    suspend fun selectCountdownPreset(presetId: String?) {
+        dataStore.edit { prefs ->
+            ensureSplitMaterialized(prefs)
+            if (presetId.isNullOrBlank()) {
+                prefs.remove(KEY_ACTIVE_COUNTDOWN_PRESET_ID)
+            } else {
+                val presets = CountdownPresetCodec.decode(prefs[KEY_COUNTDOWN_PRESETS])
+                if (presets.any { it.id == presetId }) {
+                    prefs[KEY_ACTIVE_COUNTDOWN_PRESET_ID] = presetId
+                } else {
+                    prefs.remove(KEY_ACTIVE_COUNTDOWN_PRESET_ID)
+                }
+            }
+        }
+    }
+
+    suspend fun createCountdownPreset(
+        name: String,
+        minutes: Int,
+        activateImmediately: Boolean = true,
+    ): CountdownPreset {
+        val clamped = minutes.coerceIn(
+            TimerPresetValidator.MIN_COUNTDOWN_MINUTES,
+            TimerPresetValidator.MAX_COUNTDOWN_MINUTES,
+        )
+        val created = CountdownPreset(
+            id = idGenerator(),
+            name = name,
+            minutes = clamped,
+        )
+        dataStore.edit { prefs ->
+            ensureSplitMaterialized(prefs)
+            val current = CountdownPresetCodec.decode(prefs[KEY_COUNTDOWN_PRESETS])
+            prefs[KEY_COUNTDOWN_PRESETS] = CountdownPresetCodec.encode(current + created)
+            if (activateImmediately) {
+                prefs[KEY_ACTIVE_COUNTDOWN_PRESET_ID] = created.id
+            }
+        }
+        return created
+    }
+
+    suspend fun updateCountdownPreset(
+        presetId: String,
+        name: String,
+        minutes: Int,
+    ): Boolean {
+        val clamped = minutes.coerceIn(
+            TimerPresetValidator.MIN_COUNTDOWN_MINUTES,
+            TimerPresetValidator.MAX_COUNTDOWN_MINUTES,
+        )
+        var found = false
+        dataStore.edit { prefs ->
+            ensureSplitMaterialized(prefs)
+            val current = CountdownPresetCodec.decode(prefs[KEY_COUNTDOWN_PRESETS])
+            val updated = current.map { existing ->
+                if (existing.id == presetId) {
+                    found = true
+                    existing.copy(name = name, minutes = clamped)
+                } else {
+                    existing
+                }
+            }
+            if (found) {
+                prefs[KEY_COUNTDOWN_PRESETS] = CountdownPresetCodec.encode(updated)
+            }
+        }
+        return found
+    }
+
+    suspend fun deleteCountdownPreset(presetId: String): Boolean {
+        var removed = false
+        dataStore.edit { prefs ->
+            ensureSplitMaterialized(prefs)
+            val current = CountdownPresetCodec.decode(prefs[KEY_COUNTDOWN_PRESETS])
+            val remaining = current.filterNot { it.id == presetId }
+            removed = remaining.size != current.size
+            if (removed) {
+                if (remaining.isEmpty()) {
+                    prefs.remove(KEY_COUNTDOWN_PRESETS)
+                } else {
+                    prefs[KEY_COUNTDOWN_PRESETS] = CountdownPresetCodec.encode(remaining)
+                }
+                if (prefs[KEY_ACTIVE_COUNTDOWN_PRESET_ID] == presetId) {
+                    prefs.remove(KEY_ACTIVE_COUNTDOWN_PRESET_ID)
+                }
+            }
+        }
+        return removed
+    }
+
+    suspend fun clearOneSessionOverrideForMode(mode: TimerMode) {
+        dataStore.edit { prefs ->
+            val current = OneSessionOverrideCodec.decode(prefs[KEY_ONE_SESSION_OVERRIDE])
+            if (current?.mode == mode) {
+                prefs.remove(KEY_ONE_SESSION_OVERRIDE)
+            }
+        }
     }
 
     suspend fun setOneSessionOverride(override: OneSessionOverride?) {
@@ -468,6 +585,11 @@ class UserPreferencesRepository(
         // Additive Slice 3A preset keys
         private val KEY_SAVED_PRESETS = stringPreferencesKey("saved_presets_json")
         private val KEY_ACTIVE_PRESET_ID = stringPreferencesKey("active_preset_id")
+        private val KEY_PRESETS_SPLIT_MIGRATED = booleanPreferencesKey("presets_split_migrated_v2")
+        private val KEY_POMODORO_PRESETS = stringPreferencesKey("pomodoro_presets_v2")
+        private val KEY_ACTIVE_POMODORO_PRESET_ID = stringPreferencesKey("active_pomodoro_preset_id_v2")
+        private val KEY_COUNTDOWN_PRESETS = stringPreferencesKey("countdown_presets_v2")
+        private val KEY_ACTIVE_COUNTDOWN_PRESET_ID = stringPreferencesKey("active_countdown_preset_id_v2")
 
         // Additive Slice 3B appearance & screen behavior keys
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")

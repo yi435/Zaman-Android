@@ -1,9 +1,13 @@
 package com.studytimer.app.domain.validation
 
-import com.studytimer.app.domain.model.TimerConfig
+import com.studytimer.app.domain.model.CountdownPreset
 import com.studytimer.app.domain.model.OneSessionOverride
 import com.studytimer.app.domain.model.OneSessionStage
+import com.studytimer.app.domain.model.PomodoroPreset
+import com.studytimer.app.domain.model.PomodoroTiming
+import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerMode
+import com.studytimer.app.domain.model.TimerPreferencesSnapshot
 import com.studytimer.app.domain.model.TimerPreset
 
 sealed interface TimerConfigValidationResult {
@@ -32,6 +36,33 @@ sealed interface TimerPresetValidationResult {
         val intervalError: String? = null,
         val countdownError: String? = null,
     ) : TimerPresetValidationResult
+}
+
+sealed interface PomodoroPresetValidationResult {
+    data class Valid(
+        val normalizedName: String,
+        val timing: PomodoroTiming,
+    ) : PomodoroPresetValidationResult
+
+    data class Invalid(
+        val nameError: String? = null,
+        val focusError: String? = null,
+        val shortBreakError: String? = null,
+        val longBreakError: String? = null,
+        val intervalError: String? = null,
+    ) : PomodoroPresetValidationResult
+}
+
+sealed interface CountdownPresetValidationResult {
+    data class Valid(
+        val normalizedName: String,
+        val minutes: Int,
+    ) : CountdownPresetValidationResult
+
+    data class Invalid(
+        val nameError: String? = null,
+        val countdownError: String? = null,
+    ) : CountdownPresetValidationResult
 }
 
 object TimerPresetValidator {
@@ -90,7 +121,7 @@ object TimerPresetValidator {
             customCountdownMinutesText,
             MIN_COUNTDOWN_MINUTES,
             MAX_COUNTDOWN_MINUTES,
-            "Countdown default",
+            "Countdown duration",
             "min",
         )
 
@@ -140,18 +171,11 @@ object TimerPresetValidator {
         existingPresets: List<TimerPreset>,
         excludePresetId: String? = null,
     ): TimerPresetValidationResult {
-        val trimmedName = rawName.trim()
-        val nameError = when {
-            trimmedName.isEmpty() -> "Preset name cannot be empty."
-            trimmedName.length > MAX_PRESET_NAME_LENGTH ->
-                "Preset name must be $MAX_PRESET_NAME_LENGTH characters or fewer."
-            trimmedName.equals(RESERVED_DEFAULT_NAME, ignoreCase = true) ->
-                "\"$RESERVED_DEFAULT_NAME\" is reserved for base settings."
-            existingPresets.any {
-                it.id != excludePresetId && it.name.trim().equals(trimmedName, ignoreCase = true)
-            } -> "A preset named \"$trimmedName\" already exists."
-            else -> null
-        }
+        val nameError = validatePresetName(
+            rawName = rawName,
+            existingIdNames = existingPresets.map { it.id to it.name },
+            excludePresetId = excludePresetId,
+        )
 
         val configResult = validateConfig(
             focusMinutesText = focusMinutesText,
@@ -177,9 +201,100 @@ object TimerPresetValidator {
 
         val validConfig = (configResult as TimerConfigValidationResult.Valid).config
         return TimerPresetValidationResult.Valid(
-            normalizedName = trimmedName,
+            normalizedName = rawName.trim(),
             config = validConfig,
         )
+    }
+
+    fun validatePomodoroPreset(
+        rawName: String,
+        focusMinutesText: String,
+        shortBreakMinutesText: String,
+        longBreakMinutesText: String,
+        longBreakIntervalText: String,
+        existingPresets: List<PomodoroPreset>,
+        excludePresetId: String? = null,
+    ): PomodoroPresetValidationResult {
+        val nameError = validatePresetName(
+            rawName = rawName,
+            existingIdNames = existingPresets.map { it.id to it.name },
+            excludePresetId = excludePresetId,
+        )
+        val (focus, focusErr) = parseBoundedInt(focusMinutesText, MIN_FOCUS_MINUTES, MAX_FOCUS_MINUTES, "Focus duration", "min")
+        val (shortBreak, shortErr) = parseBoundedInt(shortBreakMinutesText, MIN_SHORT_BREAK_MINUTES, MAX_SHORT_BREAK_MINUTES, "Short break", "min")
+        val (longBreak, longErr) = parseBoundedInt(longBreakMinutesText, MIN_LONG_BREAK_MINUTES, MAX_LONG_BREAK_MINUTES, "Long break", "min")
+        val (interval, intervalErr) = parseBoundedInt(longBreakIntervalText, MIN_LONG_BREAK_INTERVAL, MAX_LONG_BREAK_INTERVAL, "Long-break interval", "sessions")
+
+        if (nameError != null || focusErr != null || shortErr != null || longErr != null || intervalErr != null ||
+            focus == null || shortBreak == null || longBreak == null || interval == null
+        ) {
+            return PomodoroPresetValidationResult.Invalid(
+                nameError = nameError,
+                focusError = focusErr,
+                shortBreakError = shortErr,
+                longBreakError = longErr,
+                intervalError = intervalErr,
+            )
+        }
+
+        return PomodoroPresetValidationResult.Valid(
+            normalizedName = rawName.trim(),
+            timing = PomodoroTiming(
+                focusMinutes = focus,
+                shortBreakMinutes = shortBreak,
+                longBreakMinutes = longBreak,
+                longBreakInterval = interval,
+            ),
+        )
+    }
+
+    fun validateCountdownPreset(
+        rawName: String,
+        countdownMinutesText: String,
+        existingPresets: List<CountdownPreset>,
+        excludePresetId: String? = null,
+    ): CountdownPresetValidationResult {
+        val nameError = validatePresetName(
+            rawName = rawName,
+            existingIdNames = existingPresets.map { it.id to it.name },
+            excludePresetId = excludePresetId,
+        )
+        val (minutes, minutesErr) = parseBoundedInt(
+            countdownMinutesText,
+            MIN_COUNTDOWN_MINUTES,
+            MAX_COUNTDOWN_MINUTES,
+            "Countdown duration",
+            "min",
+        )
+        if (nameError != null || minutesErr != null || minutes == null) {
+            return CountdownPresetValidationResult.Invalid(
+                nameError = nameError,
+                countdownError = minutesErr,
+            )
+        }
+        return CountdownPresetValidationResult.Valid(
+            normalizedName = rawName.trim(),
+            minutes = minutes,
+        )
+    }
+
+    private fun validatePresetName(
+        rawName: String,
+        existingIdNames: List<Pair<String, String>>,
+        excludePresetId: String?,
+    ): String? {
+        val trimmedName = rawName.trim()
+        return when {
+            trimmedName.isEmpty() -> "Preset name cannot be empty."
+            trimmedName.length > MAX_PRESET_NAME_LENGTH ->
+                "Preset name must be $MAX_PRESET_NAME_LENGTH characters or fewer."
+            trimmedName.equals(RESERVED_DEFAULT_NAME, ignoreCase = true) ->
+                "\"$RESERVED_DEFAULT_NAME\" is reserved for base settings."
+            existingIdNames.any { (id, name) ->
+                id != excludePresetId && name.trim().equals(trimmedName, ignoreCase = true)
+            } -> "A preset named \"$trimmedName\" already exists."
+            else -> null
+        }
     }
 
     private fun parseBoundedInt(
@@ -200,8 +315,54 @@ object TimerPresetValidator {
     }
 }
 
+private object TabEscaping {
+    fun escape(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '\t' -> append("\\t")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                else -> append(ch)
+            }
+        }
+    }
+
+    fun unescape(value: String): String = buildString(value.length) {
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '\\' && i + 1 < value.length) {
+                when (value[i + 1]) {
+                    '\\' -> append('\\')
+                    't' -> append('\t')
+                    'n' -> append('\n')
+                    'r' -> append('\r')
+                    else -> append(value[i + 1])
+                }
+                i += 2
+            } else {
+                append(ch)
+                i += 1
+            }
+        }
+    }
+
+    fun encodeOptionalBool(v: Boolean?): String = when (v) {
+        true -> "1"
+        false -> "0"
+        null -> ""
+    }
+
+    fun decodeOptionalBool(raw: String?): Boolean? = when (raw) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
+}
+
 /**
- * Pure Kotlin, dependency-free codec for storing [TimerPreset] lists in DataStore.
+ * Pure Kotlin codec for legacy mixed v1 [TimerPreset] lists (retained for upgrade materialization).
  */
 object TimerPresetCodec {
     private const val VERSION_HEADER = "v1"
@@ -212,8 +373,8 @@ object TimerPresetCodec {
         sb.append(VERSION_HEADER).append('\n')
         presets.forEach { preset ->
             val c = preset.config
-            sb.append(escape(preset.id)).append('\t')
-                .append(escape(preset.name)).append('\t')
+            sb.append(TabEscaping.escape(preset.id)).append('\t')
+                .append(TabEscaping.escape(preset.name)).append('\t')
                 .append(c.focusMinutes).append('\t')
                 .append(c.shortBreakMinutes).append('\t')
                 .append(c.longBreakMinutes).append('\t')
@@ -235,9 +396,9 @@ object TimerPresetCodec {
         for (line in lines.drop(1)) {
             val parts = line.split('\t')
             if (parts.size < 9) continue
-            val id = unescape(parts[0]).takeIf { it.isNotBlank() } ?: continue
+            val id = TabEscaping.unescape(parts[0]).takeIf { it.isNotBlank() } ?: continue
             if (!seenIds.add(id)) continue
-            val name = unescape(parts[1]).trim().takeIf { it.isNotEmpty() } ?: continue
+            val name = TabEscaping.unescape(parts[1]).trim().takeIf { it.isNotEmpty() } ?: continue
             val focus = parts[2].toIntOrNull()?.coerceIn(
                 TimerPresetValidator.MIN_FOCUS_MINUTES,
                 TimerPresetValidator.MAX_FOCUS_MINUTES,
@@ -276,40 +437,205 @@ object TimerPresetCodec {
         }
         return result
     }
+}
 
-    private fun escape(value: String): String = buildString(value.length) {
-        for (ch in value) {
-            when (ch) {
-                '\\' -> append("\\\\")
-                '\t' -> append("\\t")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                else -> append(ch)
-            }
+object PomodoroPresetCodec {
+    private const val VERSION_HEADER = "pomo_v1"
+
+    fun encode(presets: List<PomodoroPreset>): String {
+        if (presets.isEmpty()) return ""
+        val sb = StringBuilder()
+        sb.append(VERSION_HEADER).append('\n')
+        presets.forEach { preset ->
+            val t = preset.timing
+            sb.append(TabEscaping.escape(preset.id)).append('\t')
+                .append(TabEscaping.escape(preset.name)).append('\t')
+                .append(t.focusMinutes).append('\t')
+                .append(t.shortBreakMinutes).append('\t')
+                .append(t.longBreakMinutes).append('\t')
+                .append(t.longBreakInterval).append('\t')
+                .append(TabEscaping.encodeOptionalBool(preset.legacyAutoStartBreak)).append('\t')
+                .append(TabEscaping.encodeOptionalBool(preset.legacyAutoStartNextFocus))
+                .append('\n')
         }
+        return sb.toString()
     }
 
-    private fun unescape(value: String): String = buildString(value.length) {
-        var i = 0
-        while (i < value.length) {
-            val ch = value[i]
-            if (ch == '\\' && i + 1 < value.length) {
-                when (value[i + 1]) {
-                    '\\' -> append('\\')
-                    't' -> append('\t')
-                    'n' -> append('\n')
-                    'r' -> append('\r')
-                    else -> append(value[i + 1])
-                }
-                i += 2
-            } else {
-                append(ch)
-                i += 1
-            }
+    fun decode(raw: String?): List<PomodoroPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val lines = raw.lineSequence().filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty() || lines.first() != VERSION_HEADER) return emptyList()
+        val result = mutableListOf<PomodoroPreset>()
+        val seenIds = HashSet<String>()
+        for (line in lines.drop(1)) {
+            val parts = line.split('\t')
+            if (parts.size < 6) continue
+            val id = TabEscaping.unescape(parts[0]).takeIf { it.isNotBlank() } ?: continue
+            if (!seenIds.add(id)) continue
+            val name = TabEscaping.unescape(parts[1]).trim().takeIf { it.isNotEmpty() } ?: continue
+            val focus = parts[2].toIntOrNull()?.coerceIn(
+                TimerPresetValidator.MIN_FOCUS_MINUTES,
+                TimerPresetValidator.MAX_FOCUS_MINUTES,
+            ) ?: continue
+            val shortBreak = parts[3].toIntOrNull()?.coerceIn(
+                TimerPresetValidator.MIN_SHORT_BREAK_MINUTES,
+                TimerPresetValidator.MAX_SHORT_BREAK_MINUTES,
+            ) ?: continue
+            val longBreak = parts[4].toIntOrNull()?.coerceIn(
+                TimerPresetValidator.MIN_LONG_BREAK_MINUTES,
+                TimerPresetValidator.MAX_LONG_BREAK_MINUTES,
+            ) ?: continue
+            val interval = parts[5].toIntOrNull()?.coerceIn(
+                TimerPresetValidator.MIN_LONG_BREAK_INTERVAL,
+                TimerPresetValidator.MAX_LONG_BREAK_INTERVAL,
+            ) ?: continue
+            result += PomodoroPreset(
+                id = id,
+                name = name,
+                timing = PomodoroTiming(
+                    focusMinutes = focus,
+                    shortBreakMinutes = shortBreak,
+                    longBreakMinutes = longBreak,
+                    longBreakInterval = interval,
+                ),
+                legacyAutoStartBreak = parts.getOrNull(6)?.let(TabEscaping::decodeOptionalBool),
+                legacyAutoStartNextFocus = parts.getOrNull(7)?.let(TabEscaping::decodeOptionalBool),
+            )
         }
+        return result
     }
 }
 
+object CountdownPresetCodec {
+    private const val VERSION_HEADER = "cd_v1"
+
+    fun encode(presets: List<CountdownPreset>): String {
+        if (presets.isEmpty()) return ""
+        val sb = StringBuilder()
+        sb.append(VERSION_HEADER).append('\n')
+        presets.forEach { preset ->
+            sb.append(TabEscaping.escape(preset.id)).append('\t')
+                .append(TabEscaping.escape(preset.name)).append('\t')
+                .append(preset.minutes).append('\t')
+                .append(TabEscaping.encodeOptionalBool(preset.legacyAutoStartBreak)).append('\t')
+                .append(TabEscaping.encodeOptionalBool(preset.legacyAutoStartNextFocus))
+                .append('\n')
+        }
+        return sb.toString()
+    }
+
+    fun decode(raw: String?): List<CountdownPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val lines = raw.lineSequence().filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty() || lines.first() != VERSION_HEADER) return emptyList()
+        val result = mutableListOf<CountdownPreset>()
+        val seenIds = HashSet<String>()
+        for (line in lines.drop(1)) {
+            val parts = line.split('\t')
+            if (parts.size < 3) continue
+            val id = TabEscaping.unescape(parts[0]).takeIf { it.isNotBlank() } ?: continue
+            if (!seenIds.add(id)) continue
+            val name = TabEscaping.unescape(parts[1]).trim().takeIf { it.isNotEmpty() } ?: continue
+            val minutes = parts[2].toIntOrNull()?.coerceIn(
+                TimerPresetValidator.MIN_COUNTDOWN_MINUTES,
+                TimerPresetValidator.MAX_COUNTDOWN_MINUTES,
+            ) ?: continue
+            result += CountdownPreset(
+                id = id,
+                name = name,
+                minutes = minutes,
+                legacyAutoStartBreak = parts.getOrNull(3)?.let(TabEscaping::decodeOptionalBool),
+                legacyAutoStartNextFocus = parts.getOrNull(4)?.let(TabEscaping::decodeOptionalBool),
+            )
+        }
+        return result
+    }
+}
+
+/**
+ * Pure Kotlin resolver and one-time upgrade materializer that projects legacy mixed v1 presets
+ * into independent Pomodoro and Countdown collections, preserving the old active selection in
+ * both modes until each mode is modified individually.
+ */
+object PresetSplitResolver {
+
+    data class MaterializedSplit(
+        val pomodoroPresets: List<PomodoroPreset>,
+        val activePomodoroPresetId: String?,
+        val countdownPresets: List<CountdownPreset>,
+        val activeCountdownPresetId: String?,
+    )
+
+    fun materializeFromLegacy(
+        rawLegacyPresets: String?,
+        rawLegacyActiveId: String?,
+    ): MaterializedSplit {
+        val legacy = TimerPresetCodec.decode(rawLegacyPresets)
+        val activeId = rawLegacyActiveId?.takeIf { id -> legacy.any { it.id == id } }
+        val pomo = legacy.map { p ->
+            PomodoroPreset(
+                id = p.id,
+                name = p.name,
+                timing = p.config.pomodoroTiming,
+                legacyAutoStartBreak = p.config.autoStartBreak,
+                legacyAutoStartNextFocus = p.config.autoStartNextFocus,
+            )
+        }
+        val cd = legacy.map { p ->
+            CountdownPreset(
+                id = p.id,
+                name = p.name,
+                minutes = p.config.customCountdownMinutes,
+                legacyAutoStartBreak = p.config.autoStartBreak,
+                legacyAutoStartNextFocus = p.config.autoStartNextFocus,
+            )
+        }
+        return MaterializedSplit(
+            pomodoroPresets = pomo,
+            activePomodoroPresetId = activeId,
+            countdownPresets = cd,
+            activeCountdownPresetId = activeId,
+        )
+    }
+
+    fun resolve(
+        baseConfig: TimerConfig,
+        splitMigrated: Boolean,
+        rawPomodoroPresets: String?,
+        rawActivePomodoroId: String?,
+        rawCountdownPresets: String?,
+        rawActiveCountdownId: String?,
+        rawLegacyPresets: String?,
+        rawLegacyActiveId: String?,
+        oneSessionOverride: OneSessionOverride?,
+        globalAutoStartBreak: Boolean?,
+        globalAutoStartNextFocus: Boolean?,
+    ): TimerPreferencesSnapshot {
+        val split = if (splitMigrated) {
+            val pomo = PomodoroPresetCodec.decode(rawPomodoroPresets)
+            val cd = CountdownPresetCodec.decode(rawCountdownPresets)
+            MaterializedSplit(
+                pomodoroPresets = pomo,
+                activePomodoroPresetId = rawActivePomodoroId?.takeIf { id -> pomo.any { it.id == id } },
+                countdownPresets = cd,
+                activeCountdownPresetId = rawActiveCountdownId?.takeIf { id -> cd.any { it.id == id } },
+            )
+        } else {
+            materializeFromLegacy(rawLegacyPresets, rawLegacyActiveId)
+        }
+
+        return TimerPreferencesSnapshot(
+            baseConfig = baseConfig,
+            pomodoroPresets = split.pomodoroPresets,
+            activePomodoroPresetId = split.activePomodoroPresetId,
+            countdownPresets = split.countdownPresets,
+            activeCountdownPresetId = split.activeCountdownPresetId,
+            oneSessionOverride = oneSessionOverride,
+            globalAutoStartBreak = globalAutoStartBreak,
+            globalAutoStartNextFocus = globalAutoStartNextFocus,
+        )
+    }
+}
 
 /**
  * Compact pure-Kotlin serializer for persisting an active [OneSessionOverride] in Preferences

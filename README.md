@@ -20,7 +20,7 @@ A local-first native Android study timer (`applicationId = com.studytimer.app`) 
   - **Alert Sound & Vibration**: Audible previews for built-in tones (`Default`, `Chime`, `Soft Bell`) and optional local audio import (`OpenDocument`, zero broad storage permissions) stored privately under `filesDir/custom_sounds/` and played via non-exported `FileProvider` (`${applicationId}.soundprovider`) through revisioned notification channels (`timer_completions_custom_v{rev}_[vib|novib]`) while preserving all prior built-in channels and visual notifications.
   - **Appearance**: Dark (first-launch default), Light, and live System theme modes with 8 WCAG-verified accents (`Amber`, `Terracotta`, `Sage`, `Emerald`, `Indigo`, `Slate`, `Plum`, `Rose`).
   - **Direct `Subjects` shortcut** and quiet **`Data & privacy`** drill-in housing SAF `CreateDocument` **Export JSON** (`schemaVersion = 1`: subjects & saved sessions; no in-app import) and confirmed **Erase Study Data**.
-  - All named preset create/select/edit/delete and base timing edit/reset (`25/5/15 · 30m`) controls live directly inside Focus mode's duration sheets.
+  - Pomodoro and Countdown have completely independent preset collections, active selections, editors, and base resets directly inside their respective Focus duration sheets (old mixed v1 presets materialize automatically into both collections on upgrade; shared breaks use saved Pomodoro break duration).
 
 ## Tech Stack & Versions
 
@@ -66,6 +66,24 @@ ADB="$HOME/Android/Sdk/platform-tools/adb"
 "$ADB" -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 "$ADB" -s emulator-5554 shell am start -W -n com.studytimer.app/.MainActivity
 ```
+
+## Installing on a Physical Android Phone (Android 8.0+ / minSdk 26)
+
+1. Confirm your phone runs **Android 8.0 (API 26) or newer** and enable **Developer options > USB debugging** (or transfer the built APK to the phone and allow **Install unknown apps** for your file manager).
+2. Build the debug APK:
+   ```bash
+   JAVA_HOME="$HOME/Applications/android-studio/jbr" \
+   ANDROID_HOME="$HOME/Android/Sdk" \
+   ./gradlew assembleDebug --no-daemon
+   ```
+   Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
+3. Connect the phone over USB, confirm it appears in `adb devices -l`, and install over USB with `-d -r` (or pass `-s "$SERIAL"` if more than one USB device is connected):
+   ```bash
+   ADB="$HOME/Android/Sdk/platform-tools/adb"
+   "$ADB" devices -l
+   "$ADB" -d install -r app/build/outputs/apk/debug/app-debug.apk
+   ```
+4. **Preserving local study data across updates**: Always install future updates built with the **same signing key** (for example, the same local debug keystore with `adb -d install -r`). Installing an APK signed with a different key requires uninstalling first, which permanently wipes private Room/DataStore study data. Exporting via **Settings > Data & privacy > Export JSON** saves a readable archive of your subjects and saved sessions, but it cannot restore app data after an uninstall because in-app JSON import is not available.
 
 ## Documentation & Owner Learning Exercise
 

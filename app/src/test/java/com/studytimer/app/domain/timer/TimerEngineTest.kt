@@ -7,6 +7,8 @@ import com.studytimer.app.domain.model.OneSessionOverride
 import com.studytimer.app.domain.model.OneSessionStage
 import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
+import com.studytimer.app.domain.model.PomodoroPreset
+import com.studytimer.app.domain.model.PomodoroTiming
 import com.studytimer.app.domain.model.TimerPreset
 import com.studytimer.app.domain.model.RecoveryNotice
 import com.studytimer.app.domain.model.TimerMode
@@ -1023,22 +1025,26 @@ class TimerEngineTest {
 
     @Test
     fun globalAutoStartSwitchesOverrideAllPresetsWhileNullPreservesUpgradedBehavior() {
-        val presetOff = TimerPreset(
+        val presetOff = PomodoroPreset(
             id = "p-off",
             name = "Deep Work",
-            config = TimerConfig(focusMinutes = 50, shortBreakMinutes = 10, autoStartBreak = false, autoStartNextFocus = false),
+            timing = PomodoroTiming(focusMinutes = 50, shortBreakMinutes = 10),
+            legacyAutoStartBreak = false,
+            legacyAutoStartNextFocus = false,
         )
-        val presetOn = TimerPreset(
+        val presetOn = PomodoroPreset(
             id = "p-on",
             name = "Flow",
-            config = TimerConfig(focusMinutes = 40, shortBreakMinutes = 8, autoStartBreak = true, autoStartNextFocus = true),
+            timing = PomodoroTiming(focusMinutes = 40, shortBreakMinutes = 8),
+            legacyAutoStartBreak = true,
+            legacyAutoStartNextFocus = true,
         )
 
         // Before user sets global switches (null), upgraded user's active preset behavior is preserved
         val upgraded = TimerPreferencesSnapshot(
             baseConfig = TimerConfig(autoStartBreak = false, autoStartNextFocus = false),
-            presets = listOf(presetOff, presetOn),
-            activePresetId = presetOn.id,
+            pomodoroPresets = listOf(presetOff, presetOn),
+            activePomodoroPresetId = presetOn.id,
             globalAutoStartBreak = null,
             globalAutoStartNextFocus = null,
         )
@@ -1049,7 +1055,7 @@ class TimerEngineTest {
 
         // Once global switches are set, they apply regardless of active preset OR one-session override
         val globalOn = upgraded.copy(
-            activePresetId = presetOff.id,
+            activePomodoroPresetId = presetOff.id,
             globalAutoStartBreak = true,
             globalAutoStartNextFocus = true,
             oneSessionOverride = OneSessionOverride(
@@ -1207,5 +1213,77 @@ class TimerEngineTest {
         assertEquals(TimerStatus.IDLE, finished.state.status)
         assertTrue(finished.effects.any { it is EngineEffect.CancelAlarm })
         assertTrue(finished.effects.none { it is EngineEffect.ScheduleAlarm })
+    }
+
+    @Test
+    fun countdownOneSessionOverrideOverlaysOnlyCountdownDurationAndUsesSavedPomodoroShortBreak() {
+        // Saved Pomodoro preset sets 12m short break; Countdown default is 30m; autoStartBreak ON.
+        val savedPolicy = defaultPolicy.copy(
+            focusDurationMs = 50L * 60_000L,
+            shortBreakDurationMs = 12L * 60_000L,
+            longBreakDurationMs = 20L * 60_000L,
+            customCountdownDurationMs = 30L * 60_000L,
+            autoStartBreak = true,
+            autoStartNextFocus = false,
+        )
+        // Countdown one-session override carries stale 5m shortBreakMinutes from an older config,
+        // plus one-off 18m countdown duration.
+        val staleCountdownOverride = OneSessionOverride(
+            mode = TimerMode.CUSTOM_COUNTDOWN,
+            stage = OneSessionStage.ARMED,
+            config = TimerConfig(
+                focusMinutes = 25,
+                shortBreakMinutes = 5,
+                longBreakMinutes = 15,
+                longBreakInterval = 4,
+                customCountdownMinutes = 18,
+            ),
+        )
+        val t0 = ClockSample(10_000L, 1_700_000_000_000L, 1)
+        val idle = ActiveTimerState.initial(TimerMode.CUSTOM_COUNTDOWN, savedPolicy)
+
+        // Start 18m one-off Countdown -> planned is 18m, stage becomes FOCUS_RUNNING
+        val started = engine.reduceWithSessionOverride(idle, TimerCommand.Start, t0, savedPolicy, staleCountdownOverride)
+        assertEquals(18L * 60_000L, started.state.plannedDurationMs)
+
+        // Queue an ARMED one-off Countdown override (stale shortBreakMinutes = 3m, countdown = 22m)
+        // while the 18m Countdown is still running -> postSessionFallbackPolicy equals effectivePolicy!
+        val queuedArmedOverride = OneSessionOverride(
+            mode = TimerMode.CUSTOM_COUNTDOWN,
+            stage = OneSessionStage.ARMED,
+            config = TimerConfig(
+                focusMinutes = 25,
+                shortBreakMinutes = 3,
+                longBreakMinutes = 15,
+                longBreakInterval = 4,
+                customCountdownMinutes = 22,
+            ),
+        )
+        val tDone = ClockSample(t0.elapsedRealtimeMs + 18L * 60_000L, t0.wallClockMs + 18L * 60_000L, 1)
+        val completed = engine.reduceWithSessionOverride(
+            started.state,
+            TimerCommand.AlarmFired(started.state.segmentId!!, started.state.generation),
+            tDone,
+            savedPolicy,
+            queuedArmedOverride,
+        )
+
+        // Auto-started SHORT_BREAK MUST use saved Pomodoro short break (12m), NEVER stale 3m/5m from Countdown override!
+        assertEquals(TimerPhase.SHORT_BREAK, completed.state.phase)
+        assertEquals(TimerStatus.RUNNING, completed.state.status)
+        assertEquals(12L * 60_000L, completed.state.plannedDurationMs)
+        assertEquals(12L * 60_000L, completed.state.remainingAtAnchorMs)
+
+        // Also verify normal FOCUS_RUNNING override completion uses saved 12m short break and clears override
+        val completedNormal = engine.reduceWithSessionOverride(
+            started.state,
+            TimerCommand.AlarmFired(started.state.segmentId!!, started.state.generation),
+            tDone,
+            savedPolicy,
+            started.nextOverride,
+        )
+        assertNull(completedNormal.nextOverride)
+        assertEquals(TimerPhase.SHORT_BREAK, completedNormal.state.phase)
+        assertEquals(12L * 60_000L, completedNormal.state.plannedDurationMs)
     }
 }
