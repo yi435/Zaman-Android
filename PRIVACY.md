@@ -33,7 +33,7 @@ All app data stays inside Android's private app sandbox (`/data/data/com.studyti
 2. **Preferences DataStore (`files/datastore/study_timer_prefs.preferences_pb`)**:
    - Base timer settings (`focus_minutes`, `short_break_minutes`, `long_break_minutes`, `long_break_interval`, `custom_countdown_minutes`, `auto_start_break`, `auto_start_next_focus`).
    - Named timer presets (`saved_presets_json`, `active_preset_id`) and bounded temporary one-session override (`one_session_override_v1`, automatically cleared on single-session completion, finish early, skip break, reset, mode switch, or bulk erase).
-   - Seven-day subject study goals (`subject_goals_v1`: `id`, `subjectId`, `targetDurationMinutes`, `startDateIso`, `createdAtWallMs`), automatically cleaned up when their subject is deleted or on bulk study-data erase.
+   - Subject study goals (`subject_goals_v1`, supporting `v1` legacy 7-day rows and `v2` flexible-duration rows with `durationUnit`, `durationValue`, and stable `endAtWallMs`), automatically cleaned up when their subject is deleted or on bulk study-data erase.
    - Convenience selection (`last_selected_subject_id`).
    - Appearance, clock style & screen settings (`theme_mode`, `accent_palette`, `keep_screen_on_while_running`, `clock_font_style`, `clock_background_style`, `has_custom_clock_background`, `clock_background_revision`).
    - Global transition switches (`global_auto_start_break`, `global_auto_start_next_focus`) and completion alert settings (`completion_sound`, `completion_vibration_enabled`, `custom_sound_file_name`, `custom_sound_display_name`, `custom_sound_revision`).

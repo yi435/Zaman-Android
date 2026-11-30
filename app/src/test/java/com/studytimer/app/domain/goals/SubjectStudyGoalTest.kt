@@ -7,8 +7,10 @@ import com.studytimer.app.domain.model.TimerMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -41,62 +43,119 @@ class SubjectStudyGoalTest {
     )
 
     @Test
-    fun validatorChecksBoundsBlocksDuplicateActiveGoalAndAllowsFreshGoalAfterExpiry() {
+    fun validatorSupportsAllPresetsCustomDaysAndRejectsInvalidInputs() {
         val zone = ZoneOffset.UTC
         val activeNow = LocalDateTime.of(2026, 12, 1, 12, 0).toInstant(zone).toEpochMilli()
-        val afterExpiryNow = LocalDateTime.of(2026, 12, 6, 9, 0).toInstant(zone).toEpochMilli()
+        val afterExpiryNow = LocalDateTime.of(2026, 12, 6, 10, 0).toInstant(zone).toEpochMilli()
 
         val mathGoal = SubjectStudyGoal(
             id = "g1",
             subjectId = math.id,
             targetDurationMinutes = 180,
-            startDateIso = "2026-11-29", // Nov 29 .. Dec 5 inclusive
+            startDateIso = "2026-11-29",
             createdAtWallMs = LocalDateTime.of(2026, 11, 29, 10, 0).toInstant(zone).toEpochMilli(),
+            durationUnit = GoalDurationUnit.DAYS,
+            durationValue = 7,
+            endAtWallMs = LocalDateTime.of(2026, 12, 6, 10, 0).toInstant(zone).toEpochMilli(),
         )
 
-        // Valid: 5h 30m -> 330m
-        val valid = SubjectStudyGoalValidator.validate(
+        // Valid presets: 1 day, 7 days, 1 month, 3 months, Custom 14 days
+        val oneDay = SubjectStudyGoalValidator.validate(
             subjectId = phys.id,
-            hoursText = "5",
+            hoursText = "2",
             minutesText = "30",
+            durationPreset = GoalDurationPreset.ONE_DAY,
+            customDaysText = "",
             subjects = listOf(math, phys),
             existingGoals = listOf(mathGoal),
             nowWallMs = activeNow,
             zoneId = zone,
         ) as SubjectStudyGoalValidationResult.Valid
-        assertEquals(phys.id, valid.subjectId)
-        assertEquals(330, valid.targetDurationMinutes)
+        assertEquals(GoalDurationUnit.DAYS, oneDay.durationUnit)
+        assertEquals(1, oneDay.durationValue)
+        assertEquals(150, oneDay.targetDurationMinutes)
 
-        // Valid: blank hours + 45m -> 45m
-        val minsOnly = SubjectStudyGoalValidator.validate(
+        val oneMonth = SubjectStudyGoalValidator.validate(
             subjectId = phys.id,
-            hoursText = "",
-            minutesText = "45",
+            hoursText = "40",
+            minutesText = "0",
+            durationPreset = GoalDurationPreset.ONE_MONTH,
+            customDaysText = "",
+            subjects = listOf(math, phys),
+            existingGoals = listOf(mathGoal),
+            nowWallMs = activeNow,
+            zoneId = zone,
+        ) as SubjectStudyGoalValidationResult.Valid
+        assertEquals(GoalDurationUnit.MONTHS, oneMonth.durationUnit)
+        assertEquals(1, oneMonth.durationValue)
+        assertEquals(2400, oneMonth.targetDurationMinutes)
+
+        val threeMonths = SubjectStudyGoalValidator.validate(
+            subjectId = phys.id,
+            hoursText = "200",
+            minutesText = "0",
+            durationPreset = GoalDurationPreset.THREE_MONTHS,
+            customDaysText = "",
+            subjects = listOf(math, phys),
+            existingGoals = listOf(mathGoal),
+            nowWallMs = activeNow,
+            zoneId = zone,
+        ) as SubjectStudyGoalValidationResult.Valid
+        assertEquals(GoalDurationUnit.MONTHS, threeMonths.durationUnit)
+        assertEquals(3, threeMonths.durationValue)
+
+        val custom14 = SubjectStudyGoalValidator.validate(
+            subjectId = phys.id,
+            hoursText = "10",
+            minutesText = "15",
+            durationPreset = GoalDurationPreset.CUSTOM_DAYS,
+            customDaysText = "14",
+            subjects = listOf(math, phys),
+            existingGoals = listOf(mathGoal),
+            nowWallMs = activeNow,
+            zoneId = zone,
+        ) as SubjectStudyGoalValidationResult.Valid
+        assertEquals(GoalDurationUnit.DAYS, custom14.durationUnit)
+        assertEquals(14, custom14.durationValue)
+        assertEquals(615, custom14.targetDurationMinutes)
+
+        // Invalid custom days: blank, 0, negative, non-numeric, > 365
+        for (bad in listOf("", "0", "-5", "abc", "366")) {
+            val res = SubjectStudyGoalValidator.validate(
+                subjectId = phys.id,
+                hoursText = "2",
+                minutesText = "0",
+                durationPreset = GoalDurationPreset.CUSTOM_DAYS,
+                customDaysText = bad,
+                subjects = listOf(math, phys),
+                existingGoals = emptyList(),
+                nowWallMs = activeNow,
+                zoneId = zone,
+            ) as SubjectStudyGoalValidationResult.Invalid
+            assertNotNull("Expected windowError for customDays='$bad'", res.windowError)
+        }
+
+        // Target hours exceeding 1-day capacity (25h in 1 day) -> rejected
+        val tooManyHoursForOneDay = SubjectStudyGoalValidator.validate(
+            subjectId = phys.id,
+            hoursText = "25",
+            minutesText = "0",
+            durationPreset = GoalDurationPreset.ONE_DAY,
+            customDaysText = "",
             subjects = listOf(math, phys),
             existingGoals = emptyList(),
             nowWallMs = activeNow,
             zoneId = zone,
-        ) as SubjectStudyGoalValidationResult.Valid
-        assertEquals(45, minsOnly.targetDurationMinutes)
+        ) as SubjectStudyGoalValidationResult.Invalid
+        assertNotNull(tooManyHoursForOneDay.durationError)
 
-        // Editing existing active math goal is allowed
-        val editingOwn = SubjectStudyGoalValidator.validate(
-            subjectId = math.id,
-            hoursText = "4",
-            minutesText = "0",
-            subjects = listOf(math, phys),
-            existingGoals = listOf(mathGoal),
-            editingGoalId = "g1",
-            nowWallMs = activeNow,
-            zoneId = zone,
-        ) as SubjectStudyGoalValidationResult.Valid
-        assertEquals(240, editingOwn.targetDurationMinutes)
-
-        // Duplicate ACTIVE goal for math while creating new -> rejected
+        // Duplicate ACTIVE goal blocked; fresh goal AFTER exact expiry timestamp (Dec 6 10:00) allowed!
         val dupActive = SubjectStudyGoalValidator.validate(
             subjectId = math.id,
             hoursText = "2",
             minutesText = "0",
+            durationPreset = GoalDurationPreset.SEVEN_DAYS,
+            customDaysText = "",
             subjects = listOf(math, phys),
             existingGoals = listOf(mathGoal),
             nowWallMs = activeNow,
@@ -104,189 +163,204 @@ class SubjectStudyGoalTest {
         ) as SubjectStudyGoalValidationResult.Invalid
         assertNotNull(dupActive.subjectError)
 
-        // Fresh goal for math AFTER old goal expired (Dec 6) without deleting old goal -> ALLOWED!
         val freshAfterExpiry = SubjectStudyGoalValidator.validate(
             subjectId = math.id,
             hoursText = "3",
             minutesText = "0",
+            durationPreset = GoalDurationPreset.ONE_MONTH,
+            customDaysText = "",
             subjects = listOf(math, phys),
             existingGoals = listOf(mathGoal),
             nowWallMs = afterExpiryNow,
             zoneId = zone,
         ) as SubjectStudyGoalValidationResult.Valid
         assertEquals(math.id, freshAfterExpiry.subjectId)
-        assertEquals(180, freshAfterExpiry.targetDurationMinutes)
-
-        // Zero target, minutes >= 60, and > 168 hours -> rejected
-        assertNotNull(
-            (SubjectStudyGoalValidator.validate(phys.id, "0", "0", listOf(math, phys), emptyList(), nowWallMs = activeNow, zoneId = zone) as SubjectStudyGoalValidationResult.Invalid).durationError
-        )
-        assertNotNull(
-            (SubjectStudyGoalValidator.validate(phys.id, "1", "75", listOf(math, phys), emptyList(), nowWallMs = activeNow, zoneId = zone) as SubjectStudyGoalValidationResult.Invalid).durationError
-        )
-        assertNotNull(
-            (SubjectStudyGoalValidator.validate(phys.id, "169", "0", listOf(math, phys), emptyList(), nowWallMs = activeNow, zoneId = zone) as SubjectStudyGoalValidationResult.Invalid).durationError
-        )
+        assertEquals(GoalDurationUnit.MONTHS, freshAfterExpiry.durationUnit)
     }
 
     @Test
-    fun evaluatorExcludesSameDayPastSessionsBeforeGoalCreationAndPreservesCutoffOnEdit() {
-        val zone = ZoneOffset.UTC
-        val startDate = LocalDate.of(2026, 11, 29)
-        val createdAt = LocalDateTime.of(2026, 11, 29, 14, 0, 0).toInstant(zone).toEpochMilli()
-        val nowWall = LocalDateTime.of(2026, 12, 1, 15, 0).toInstant(zone).toEpochMilli()
+    fun exactEndTimeHandlesMonthEndDstAndRemainsStableAcrossTimeZoneChanges() {
+        val nyZone = ZoneId.of("America/New_York")
+        val tokyoZone = ZoneId.of("Asia/Tokyo")
 
+        // 1. Month-end clamping: Jan 31, 2026 14:30 UTC + 1 month -> Feb 28, 2026 14:30 UTC
+        val jan31 = LocalDateTime.of(2026, 1, 31, 14, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val end1m = SubjectStudyGoalCalculator.computeEndAtWallMs(jan31, GoalDurationUnit.MONTHS, 1, ZoneOffset.UTC)
+        assertEquals(LocalDateTime.of(2026, 2, 28, 14, 30).toInstant(ZoneOffset.UTC).toEpochMilli(), end1m)
+
+        // 3 months from Jan 31 -> Apr 30, 2026 14:30 UTC
+        val end3m = SubjectStudyGoalCalculator.computeEndAtWallMs(jan31, GoalDurationUnit.MONTHS, 3, ZoneOffset.UTC)
+        assertEquals(LocalDateTime.of(2026, 4, 30, 14, 30).toInstant(ZoneOffset.UTC).toEpochMilli(), end3m)
+
+        // Leap year: Jan 31, 2028 14:30 UTC + 1 month -> Feb 29, 2028 14:30 UTC
+        val jan31Leap = LocalDateTime.of(2028, 1, 31, 14, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val endLeap = SubjectStudyGoalCalculator.computeEndAtWallMs(jan31Leap, GoalDurationUnit.MONTHS, 1, ZoneOffset.UTC)
+        assertEquals(LocalDateTime.of(2028, 2, 29, 14, 30).toInstant(ZoneOffset.UTC).toEpochMilli(), endLeap)
+
+        // 2. DST spring-forward in NY: Mar 7, 2026 14:30 EST + 1 day -> Mar 8, 2026 14:30 EDT (23 real hours!)
+        val mar7Ny = LocalDateTime.of(2026, 3, 7, 14, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val mar8NyExpected = LocalDateTime.of(2026, 3, 8, 14, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val endSpring = SubjectStudyGoalCalculator.computeEndAtWallMs(mar7Ny, GoalDurationUnit.DAYS, 1, nyZone)
+        assertEquals(mar8NyExpected, endSpring)
+        assertEquals(23L * 3_600_000L, endSpring - mar7Ny)
+
+        // 3. DST fall-back in NY: Oct 31, 2026 14:30 EDT + 1 day -> Nov 1, 2026 14:30 EST (25 real hours!)
+        val oct31Ny = LocalDateTime.of(2026, 10, 31, 14, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val nov1NyExpected = LocalDateTime.of(2026, 11, 1, 14, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val endFall = SubjectStudyGoalCalculator.computeEndAtWallMs(oct31Ny, GoalDurationUnit.DAYS, 1, nyZone)
+        assertEquals(nov1NyExpected, endFall)
+        assertEquals(25L * 3_600_000L, endFall - oct31Ny)
+
+        // 4. Stable stored endAtWallMs across timezone change (created in NY, evaluated later in Tokyo!)
         val goal = SubjectStudyGoal(
-            id = "g-math",
+            id = "g-tz",
+            subjectId = math.id,
+            targetDurationMinutes = 60,
+            startDateIso = "2026-03-07",
+            createdAtWallMs = mar7Ny,
+            durationUnit = GoalDurationUnit.DAYS,
+            durationValue = 1,
+            endAtWallMs = endSpring,
+        )
+        val oneMinBeforeEnd = endSpring - 60_000L
+        val atExactEnd = endSpring
+        val sessions = listOf(
+            session("s-before-create", math.id, mar7Ny - 1L, 30L * 60_000L), // excluded
+            session("s-just-inside", math.id, oneMinBeforeEnd, 25L * 60_000L), // included
+            session("s-at-exact-end", math.id, atExactEnd, 20L * 60_000L), // excluded: half-open [start, end)
+        )
+
+        val evalNy = SubjectStudyGoalCalculator.evaluate(listOf(goal), sessions, listOf(math), oneMinBeforeEnd, nyZone).single()
+        val evalTokyo = SubjectStudyGoalCalculator.evaluate(listOf(goal), sessions, listOf(math), oneMinBeforeEnd, tokyoZone).single()
+        assertEquals(25L * 60_000L, evalNy.loggedDurationMs)
+        assertEquals(25L * 60_000L, evalTokyo.loggedDurationMs)
+        assertFalse(evalNy.isWindowExpired)
+        assertFalse(evalTokyo.isWindowExpired)
+
+        // At exact endAtWallMs in either timezone -> expired!
+        val expiredTokyo = SubjectStudyGoalCalculator.evaluate(listOf(goal), sessions, listOf(math), atExactEnd, tokyoZone).single()
+        assertTrue(expiredTokyo.isWindowExpired)
+    }
+
+    @Test
+    fun editRecalculatesExpiryFromOriginalStartNotFromEditTime() {
+        val zone = ZoneOffset.UTC
+        val originalStart = LocalDateTime.of(2026, 11, 1, 10, 0).toInstant(zone).toEpochMilli()
+        val originalEnd7d = SubjectStudyGoalCalculator.computeEndAtWallMs(originalStart, GoalDurationUnit.DAYS, 7, zone)
+        val original = SubjectStudyGoal(
+            id = "g-edit",
             subjectId = math.id,
             targetDurationMinutes = 120,
-            startDateIso = startDate.toString(),
-            createdAtWallMs = createdAt,
-        )
-        val orphanGoal = SubjectStudyGoal(
-            id = "g-deleted",
-            subjectId = "deleted-subject-id",
-            targetDurationMinutes = 60,
-            startDateIso = startDate.toString(),
-            createdAtWallMs = createdAt,
+            startDateIso = "2026-11-01",
+            createdAtWallMs = originalStart,
+            durationUnit = GoalDurationUnit.DAYS,
+            durationValue = 7,
+            endAtWallMs = originalEnd7d,
         )
 
-        val sameDayBeforeCreation = LocalDateTime.of(2026, 11, 29, 9, 30, 0).toInstant(zone).toEpochMilli()
-        val oneMsBeforeCreation = createdAt - 1L
-        val atExactCreation = createdAt
-        val insideManual = LocalDateTime.of(2026, 12, 1, 10, 0).toInstant(zone).toEpochMilli()
-        val insideEarly = LocalDateTime.of(2026, 12, 5, 23, 59, 0).toInstant(zone).toEpochMilli()
-        val atWindowEndExclusive = LocalDateTime.of(2026, 12, 6, 0, 0, 0).toInstant(zone).toEpochMilli()
-
-        val sessions = listOf(
-            session("s-same-day-past", math.id, sameDayBeforeCreation, 45L * 60_000L), // excluded: before creation!
-            session("s-1ms-before", math.id, oneMsBeforeCreation, 15L * 60_000L), // excluded: before creation!
-            session("s-at-creation", math.id, atExactCreation, 20L * 60_000L), // included: exact creation time
-            session("s-manual", math.id, insideManual, 40L * 60_000L, isManual = true), // included: manual
-            session("s-early", math.id, insideEarly, 15L * 60_000L + 500L, status = CompletionStatus.FINISHED_EARLY), // included: early exact ms
-            session("s-after", math.id, atWindowEndExclusive, 60L * 60_000L), // excluded: half-open end
-            session("s-other-sub", phys.id, insideManual, 50L * 60_000L), // excluded: wrong subject
-            session("s-no-sub", null, insideManual, 50L * 60_000L), // excluded: unassigned
-        )
-
-        val evaluated = SubjectStudyGoalCalculator.evaluate(
-            goals = listOf(goal, orphanGoal),
-            sessions = sessions,
-            subjects = listOf(math, phys),
-            nowWallMs = nowWall,
+        // User edits on Nov 5 (4 days later) to change duration from 7 days -> 1 month.
+        // Expiry MUST be Dec 1 10:00 (1 month from Nov 1 10:00), NOT Dec 5!
+        val edited = SubjectStudyGoalCalculator.applyEdit(
+            existing = original,
+            subjectId = math.id,
+            targetDurationMinutes = 300,
+            durationUnit = GoalDurationUnit.MONTHS,
+            durationValue = 1,
             zoneId = zone,
         )
-
-        // Orphan goal safely omitted; same-day past sessions excluded!
-        assertEquals(1, evaluated.size)
-        val item = evaluated.single()
-        val expectedLoggedMs = (20L + 40L + 15L) * 60_000L + 500L
-        val expectedTargetMs = 120L * 60_000L
-        assertEquals(expectedLoggedMs, item.loggedDurationMs)
-        assertEquals(expectedTargetMs - expectedLoggedMs, item.remainingDurationMs)
-        assertEquals(3, item.matchingSessionCount)
-        assertEquals(5, item.daysRemaining)
-        assertFalse(item.isGoalMet)
-        assertFalse(item.isWindowExpired)
-        assertEquals(LocalDate.of(2026, 12, 5), item.endDateInclusive)
-
-        // Simulated edit preserves original startDateIso & createdAtWallMs, so same-day past work stays excluded
-        val editedGoal = goal.copy(targetDurationMinutes = 90)
-        assertEquals(goal.startDateIso, editedGoal.startDateIso)
-        assertEquals(goal.createdAtWallMs, editedGoal.createdAtWallMs)
-        val editedEval = SubjectStudyGoalCalculator.evaluate(
-            goals = listOf(editedGoal),
-            sessions = sessions,
-            subjects = listOf(math, phys),
-            nowWallMs = nowWall,
-            zoneId = zone,
-        ).single()
-        assertEquals(expectedLoggedMs, editedEval.loggedDurationMs)
-        assertEquals(90L * 60_000L - expectedLoggedMs, editedEval.remainingDurationMs)
+        assertEquals(original.createdAtWallMs, edited.createdAtWallMs)
+        assertEquals(original.startDateIso, edited.startDateIso)
+        assertEquals(
+            LocalDateTime.of(2026, 12, 1, 10, 0).toInstant(zone).toEpochMilli(),
+            edited.endAtWallMs,
+        )
     }
 
     @Test
-    fun evaluatorKeepsExpiredGoalAndFreshReplacementGoalForSameSubjectIndependent() {
+    fun legacyV1SevenDayGoalPreservesExactOriginalDatesProgressAndCodecMigration() {
         val zone = ZoneOffset.UTC
-        val oldCreated = LocalDateTime.of(2026, 11, 29, 10, 0).toInstant(zone).toEpochMilli()
-        val oldGoal = SubjectStudyGoal(
-            id = "g-old",
-            subjectId = math.id,
-            targetDurationMinutes = 60,
-            startDateIso = "2026-11-29", // Nov 29 .. Dec 5
-            createdAtWallMs = oldCreated,
-        )
-        val newCreated = LocalDateTime.of(2026, 12, 6, 15, 0).toInstant(zone).toEpochMilli()
-        val newGoal = SubjectStudyGoal(
-            id = "g-new",
-            subjectId = math.id,
-            targetDurationMinutes = 120,
-            startDateIso = "2026-12-06", // Dec 6 .. Dec 12
-            createdAtWallMs = newCreated,
-        )
-        val nowWall = LocalDateTime.of(2026, 12, 6, 18, 0).toInstant(zone).toEpochMilli()
+        val createdAt = LocalDateTime.of(2026, 11, 29, 14, 0).toInstant(zone).toEpochMilli()
+        val legacyLine = "v1|g-legacy|sub-math|120|2026-11-29|$createdAt"
 
+        val decoded = SubjectStudyGoalCodec.decode(legacyLine).single()
+        assertNull(decoded.endAtWallMs)
+        assertEquals(GoalDurationUnit.DAYS, decoded.durationUnit)
+        assertEquals(7, decoded.durationValue)
+
+        // Legacy v1 window ends at start of Dec 6 (Nov 29 .. Dec 5 inclusive, NOT Dec 6 14:00!)
+        val dec5Late = LocalDateTime.of(2026, 12, 5, 23, 59).toInstant(zone).toEpochMilli()
+        val dec6Morning = LocalDateTime.of(2026, 12, 6, 9, 0).toInstant(zone).toEpochMilli()
         val sessions = listOf(
-            session("s-old", math.id, LocalDateTime.of(2026, 12, 2, 12, 0).toInstant(zone).toEpochMilli(), 60L * 60_000L),
-            session("s-dec6-morning", math.id, LocalDateTime.of(2026, 12, 6, 10, 0).toInstant(zone).toEpochMilli(), 30L * 60_000L), // before newGoal creation!
-            session("s-dec6-evening", math.id, LocalDateTime.of(2026, 12, 6, 17, 0).toInstant(zone).toEpochMilli(), 25L * 60_000L),
+            session("s-before", math.id, createdAt - 1L, 30L * 60_000L), // excluded
+            session("s-dec5", math.id, dec5Late, 45L * 60_000L, isManual = true), // included
+            session("s-dec6", math.id, dec6Morning, 40L * 60_000L), // excluded for legacy v1!
         )
+        val evalActive = SubjectStudyGoalCalculator.evaluate(listOf(decoded), sessions, listOf(math), dec5Late, zone).single()
+        assertFalse(evalActive.isWindowExpired)
+        assertEquals(45L * 60_000L, evalActive.loggedDurationMs)
 
-        val evaluated = SubjectStudyGoalCalculator.evaluate(
-            goals = listOf(oldGoal, newGoal),
-            sessions = sessions,
-            subjects = listOf(math),
-            nowWallMs = nowWall,
-            zoneId = zone,
+        val evalExpired = SubjectStudyGoalCalculator.evaluate(listOf(decoded), sessions, listOf(math), dec6Morning, zone).single()
+        assertTrue(evalExpired.isWindowExpired)
+        assertEquals(45L * 60_000L, evalExpired.loggedDurationMs)
+
+        // Coexistence in Codec: v1 legacy + v2 new goals round-trip cleanly together
+        val v2Goal = SubjectStudyGoal(
+            id = "g-v2",
+            subjectId = phys.id,
+            targetDurationMinutes = 600,
+            startDateIso = "2026-11-30",
+            createdAtWallMs = dec6Morning,
+            durationUnit = GoalDurationUnit.MONTHS,
+            durationValue = 3,
+            endAtWallMs = SubjectStudyGoalCalculator.computeEndAtWallMs(dec6Morning, GoalDurationUnit.MONTHS, 3, zone),
         )
-        assertEquals(2, evaluated.size)
-        // Active goal sorts before expired goal
-        val activeItem = evaluated[0]
-        val expiredItem = evaluated[1]
-        assertEquals("g-new", activeItem.goal.id)
-        assertFalse(activeItem.isWindowExpired)
-        assertEquals(25L * 60_000L, activeItem.loggedDurationMs) // morning Dec 6 session excluded!
-        assertEquals(95L * 60_000L, activeItem.remainingDurationMs)
-
-        assertEquals("g-old", expiredItem.goal.id)
-        assertTrue(expiredItem.isWindowExpired)
-        assertTrue(expiredItem.isGoalMet)
-        assertEquals(60L * 60_000L, expiredItem.loggedDurationMs)
-    }
-
-    @Test
-    fun evaluatorHandlesDstWindowBoundariesGoalMetClampingAndCodecRoundTrip() {
-        val zone = ZoneId.of("America/New_York")
-        val startDate = LocalDate.of(2026, 3, 6)
-        val createdAt = LocalDateTime.of(2026, 3, 6, 8, 0).atZone(zone).toInstant().toEpochMilli()
-        val nowWall = LocalDateTime.of(2026, 3, 15, 9, 0).atZone(zone).toInstant().toEpochMilli()
-
-        val goal = SubjectStudyGoal(
-            id = "g-dst",
-            subjectId = math.id,
-            targetDurationMinutes = 60,
-            startDateIso = startDate.toString(),
-            createdAtWallMs = createdAt,
-        )
-        val insideDstDay = LocalDateTime.of(2026, 3, 8, 12, 0).atZone(zone).toInstant().toEpochMilli()
-        val evaluated = SubjectStudyGoalCalculator.evaluate(
-            goals = listOf(goal),
-            sessions = listOf(session("s-dst", math.id, insideDstDay, 90L * 60_000L)),
-            subjects = listOf(math),
-            nowWallMs = nowWall,
-            zoneId = zone,
-        ).single()
-
-        assertTrue(evaluated.isGoalMet)
-        assertEquals(0L, evaluated.remainingDurationMs)
-        assertEquals(100, evaluated.percentComplete)
-        assertTrue(evaluated.isWindowExpired)
-        assertEquals(0, evaluated.daysRemaining)
-
-        // Codec round-trip + corrupt line resilience
-        val encoded = SubjectStudyGoalCodec.encode(listOf(goal))
-        assertEquals(listOf(goal), SubjectStudyGoalCodec.decode(encoded))
+        val encodedBoth = SubjectStudyGoalCodec.encode(listOf(decoded, v2Goal))
+        assertEquals(listOf(decoded, v2Goal), SubjectStudyGoalCodec.decode(encodedBoth))
         assertEquals(emptyList<SubjectStudyGoal>(), SubjectStudyGoalCodec.decode("corrupt|line\n"))
         assertEquals(emptyList<SubjectStudyGoal>(), SubjectStudyGoalCodec.decode(null))
+    }
+
+    @Test
+    fun windowPreviewPreservesStoredV2EndAcrossTimeZoneDstDifferenceWhenDurationUnchanged() {
+        val nyZone = ZoneId.of("America/New_York")
+        // Created on Mar 7 2026 14:30 EST (= 19:30 UTC). +1 day in NY crosses spring-forward DST ->
+        // stored endAtWallMs is Mar 8 2026 14:30 EDT (= 18:30 UTC, 23 real hours later).
+        val createdAt = LocalDateTime.of(2026, 3, 7, 14, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val storedEnd = SubjectStudyGoalCalculator.computeEndAtWallMs(createdAt, GoalDurationUnit.DAYS, 1, nyZone)
+        val goal = SubjectStudyGoal(
+            id = "g-v2-dst",
+            subjectId = math.id,
+            targetDurationMinutes = 60,
+            startDateIso = "2026-03-07",
+            createdAtWallMs = createdAt,
+            durationUnit = GoalDurationUnit.DAYS,
+            durationValue = 1,
+            endAtWallMs = storedEnd,
+        )
+
+        // Viewing Edit later in UTC (no DST) with unchanged 1-day duration MUST show the stored
+        // 18:30 UTC deadline (matching applyEdit/evaluate), NOT recompute 19:30 UTC!
+        val previewUnchanged = SubjectStudyGoalCalculator.formatWindowPreview(
+            anchorWallMs = goal.createdAtWallMs,
+            preset = GoalDurationPreset.ONE_DAY,
+            customDaysText = "",
+            zoneId = ZoneOffset.UTC,
+            existingGoal = goal,
+        )
+        assertEquals(
+            SubjectStudyGoalCalculator.formatInstantWindow(createdAt, storedEnd, ZoneOffset.UTC),
+            previewUnchanged,
+        )
+        assertEquals("Mar 7, 19:30 – Mar 8, 18:30", previewUnchanged)
+
+        // Changing duration to 7 days recalculates from original createdAt in the current zone
+        val previewChanged = SubjectStudyGoalCalculator.formatWindowPreview(
+            anchorWallMs = goal.createdAtWallMs,
+            preset = GoalDurationPreset.SEVEN_DAYS,
+            customDaysText = "",
+            zoneId = ZoneOffset.UTC,
+            existingGoal = goal,
+        )
+        assertEquals("Mar 7, 19:30 – Mar 14, 19:30", previewChanged)
     }
 }

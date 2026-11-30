@@ -7,7 +7,9 @@ import com.studytimer.app.data.db.StudyTimerDatabase
 import com.studytimer.app.data.db.SubjectEntity
 import com.studytimer.app.data.os.ClockProvider
 import com.studytimer.app.data.prefs.UserPreferencesRepository
+import com.studytimer.app.domain.goals.GoalDurationPreset
 import com.studytimer.app.domain.goals.SubjectStudyGoal
+import com.studytimer.app.domain.goals.SubjectStudyGoalCalculator
 import com.studytimer.app.domain.goals.SubjectStudyGoalValidationResult
 import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.domain.model.CompletionStatus
@@ -235,6 +237,8 @@ class StudyHistoryRepository(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset = GoalDurationPreset.SEVEN_DAYS,
+        customDaysText: String = "",
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): GoalMutationResult = mutex.withLock {
         val nowWall = clockProvider.sample().wallClockMs
@@ -245,6 +249,8 @@ class StudyHistoryRepository(
                 subjectId = subjectId,
                 hoursText = hoursText,
                 minutesText = minutesText,
+                durationPreset = durationPreset,
+                customDaysText = customDaysText,
                 subjects = subjects,
                 existingGoals = existingGoals,
                 nowWallMs = nowWall,
@@ -254,11 +260,20 @@ class StudyHistoryRepository(
             is SubjectStudyGoalValidationResult.Invalid -> GoalMutationResult.ValidationFailure(check)
             is SubjectStudyGoalValidationResult.Valid -> {
                 val startIso = Instant.ofEpochMilli(nowWall).atZone(zoneId).toLocalDate().toString()
+                val endAtWallMs = SubjectStudyGoalCalculator.computeEndAtWallMs(
+                    createdAtWallMs = nowWall,
+                    durationUnit = check.durationUnit,
+                    durationValue = check.durationValue,
+                    zoneId = zoneId,
+                )
                 val created = preferences.addSubjectGoal(
                     subjectId = check.subjectId,
                     targetDurationMinutes = check.targetDurationMinutes,
                     startDateIso = startIso,
                     createdAtWallMs = nowWall,
+                    durationUnit = check.durationUnit,
+                    durationValue = check.durationValue,
+                    endAtWallMs = endAtWallMs,
                 )
                 GoalMutationResult.Success(created)
             }
@@ -270,6 +285,8 @@ class StudyHistoryRepository(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset = GoalDurationPreset.SEVEN_DAYS,
+        customDaysText: String = "",
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): GoalMutationResult = mutex.withLock {
         val nowWall = clockProvider.sample().wallClockMs
@@ -282,6 +299,8 @@ class StudyHistoryRepository(
                 subjectId = subjectId,
                 hoursText = hoursText,
                 minutesText = minutesText,
+                durationPreset = durationPreset,
+                customDaysText = customDaysText,
                 subjects = subjects,
                 existingGoals = existingGoals,
                 editingGoalId = goalId,
@@ -291,18 +310,17 @@ class StudyHistoryRepository(
         ) {
             is SubjectStudyGoalValidationResult.Invalid -> GoalMutationResult.ValidationFailure(check)
             is SubjectStudyGoalValidationResult.Valid -> {
-                val ok = preferences.updateSubjectGoal(
-                    goalId = goalId,
+                val updated = SubjectStudyGoalCalculator.applyEdit(
+                    existing = existing,
                     subjectId = check.subjectId,
                     targetDurationMinutes = check.targetDurationMinutes,
+                    durationUnit = check.durationUnit,
+                    durationValue = check.durationValue,
+                    zoneId = zoneId,
                 )
+                val ok = preferences.updateSubjectGoal(updated)
                 if (ok) {
-                    GoalMutationResult.Success(
-                        existing.copy(
-                            subjectId = check.subjectId,
-                            targetDurationMinutes = check.targetDurationMinutes,
-                        )
-                    )
+                    GoalMutationResult.Success(updated)
                 } else {
                     GoalMutationResult.Error("Study goal no longer exists.")
                 }

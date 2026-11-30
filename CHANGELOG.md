@@ -2,6 +2,11 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Flexible Study Goal Durations (Preset & Custom Days)
+- Extended the single top **Study Goals** flow (`StudyGoalsSheet` + `StudyGoalEditorForm`) to support **1 day**, **7 days**, **1 month**, **3 months**, and **Custom days (1–365)** with live date-bounds preview and window-scaled numeric validation.
+- New `v2` goals count from exact creation time to the same local clock time N calendar days/months later via `ZonedDateTime` (month-end clamping & DST-safe) and persist a stable `endAtWallMs` across time-zone changes; legacy `v1` 7-day goals preserve their original calendar dates and progress seamlessly.
+- Editing a goal recalculates expiry from its original creation time (never from edit time), and expired goals remain visible while allowing a fresh goal for the same subject.
+
 ## Readable Stats Ranges, Activity Line Chart & History Mode Filtering
 - Displayed exact local calendar range dates (`rangeDateLabel`) in Stats (e.g., `Mon, Nov 30 – Sun, Dec 6` for `This week`, `Nov 1 – Nov 30, 2026` for `This month`) so Monday–Sunday calendar-week rollovers are immediately legible.
 - Fixed `Today` activity charts to show strictly today in both **Bars** and **Line** views, clipped `This month` weekly edge buckets strictly within the selected month, and added a **Bars / Line** toggle plotting accessible daily points strictly within the active range (including when switching to **Line** from weekly aggregate month bars).

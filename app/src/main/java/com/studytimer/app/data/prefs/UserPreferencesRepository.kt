@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.studytimer.app.domain.model.AccentPalette
+import com.studytimer.app.domain.goals.GoalDurationUnit
 import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.SubjectStudyGoalCodec
 import com.studytimer.app.domain.model.AlertSettings
@@ -376,6 +377,9 @@ class UserPreferencesRepository(
         targetDurationMinutes: Int,
         startDateIso: String,
         createdAtWallMs: Long,
+        durationUnit: GoalDurationUnit,
+        durationValue: Int,
+        endAtWallMs: Long,
     ): SubjectStudyGoal {
         val created = SubjectStudyGoal(
             id = idGenerator(),
@@ -383,6 +387,9 @@ class UserPreferencesRepository(
             targetDurationMinutes = targetDurationMinutes,
             startDateIso = startDateIso,
             createdAtWallMs = createdAtWallMs,
+            durationUnit = durationUnit,
+            durationValue = durationValue,
+            endAtWallMs = endAtWallMs,
         )
         dataStore.edit { prefs ->
             val current = SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
@@ -391,21 +398,14 @@ class UserPreferencesRepository(
         return created
     }
 
-    suspend fun updateSubjectGoal(
-        goalId: String,
-        subjectId: String,
-        targetDurationMinutes: Int,
-    ): Boolean {
+    suspend fun updateSubjectGoal(updatedGoal: SubjectStudyGoal): Boolean {
         var found = false
         dataStore.edit { prefs ->
             val current = SubjectStudyGoalCodec.decode(prefs[KEY_SUBJECT_GOALS])
             val updated = current.map { existing ->
-                if (existing.id == goalId) {
+                if (existing.id == updatedGoal.id) {
                     found = true
-                    existing.copy(
-                        subjectId = subjectId,
-                        targetDurationMinutes = targetDurationMinutes,
-                    )
+                    updatedGoal
                 } else {
                     existing
                 }

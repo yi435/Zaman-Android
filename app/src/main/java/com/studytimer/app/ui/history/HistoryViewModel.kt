@@ -7,6 +7,7 @@ import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
 import com.studytimer.app.data.repository.StudyHistoryRepository
 import com.studytimer.app.data.repository.SubjectMutationResult
+import com.studytimer.app.domain.goals.GoalDurationPreset
 import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.SubjectStudyGoalCalculator
 import com.studytimer.app.domain.goals.SubjectStudyGoalProgress
@@ -151,11 +152,21 @@ class HistoryViewModel(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) {
         viewModelScope.launch {
             refreshClockContext()
-            onResult(repository.addSubjectGoal(subjectId, hoursText, minutesText))
+            onResult(
+                repository.addSubjectGoal(
+                    subjectId = subjectId,
+                    hoursText = hoursText,
+                    minutesText = minutesText,
+                    durationPreset = durationPreset,
+                    customDaysText = customDaysText,
+                )
+            )
         }
     }
 
@@ -164,11 +175,22 @@ class HistoryViewModel(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) {
         viewModelScope.launch {
             refreshClockContext()
-            onResult(repository.updateSubjectGoal(goalId, subjectId, hoursText, minutesText))
+            onResult(
+                repository.updateSubjectGoal(
+                    goalId = goalId,
+                    subjectId = subjectId,
+                    hoursText = hoursText,
+                    minutesText = minutesText,
+                    durationPreset = durationPreset,
+                    customDaysText = customDaysText,
+                )
+            )
         }
     }
 

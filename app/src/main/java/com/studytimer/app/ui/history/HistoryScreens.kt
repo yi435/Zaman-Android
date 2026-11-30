@@ -71,6 +71,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.graphics.StrokeCap
 import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
+import com.studytimer.app.domain.goals.GoalDurationPreset
+import com.studytimer.app.domain.goals.GoalDurationUnit
+import com.studytimer.app.domain.goals.SubjectStudyGoalCalculator
 import com.studytimer.app.domain.goals.SubjectStudyGoalProgress
 import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.data.repository.SubjectMutationResult
@@ -99,6 +102,8 @@ fun StatsOverviewScreen(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) -> Unit,
     onUpdateSubjectGoal: (
@@ -106,6 +111,8 @@ fun StatsOverviewScreen(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) -> Unit,
     onDeleteSubjectGoal: (goalId: String) -> Unit,
@@ -1501,6 +1508,8 @@ private fun StudyGoalsSheet(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) -> Unit,
     onUpdateGoal: (
@@ -1508,6 +1517,8 @@ private fun StudyGoalsSheet(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) -> Unit,
     onDeleteGoal: (goalId: String) -> Unit,
@@ -1530,8 +1541,8 @@ private fun StudyGoalsSheet(
                     existingGoal = null,
                     subjects = subjects,
                     onCancel = { creatingGoal = false },
-                    onSubmit = { subjectId, hoursText, minutesText, onResult ->
-                        onAddGoal(subjectId, hoursText, minutesText) { res ->
+                    onSubmit = { subjectId, hoursText, minutesText, preset, customDaysText, onResult ->
+                        onAddGoal(subjectId, hoursText, minutesText, preset, customDaysText) { res ->
                             onResult(res)
                             if (res is GoalMutationResult.Success) {
                                 creatingGoal = false
@@ -1547,8 +1558,8 @@ private fun StudyGoalsSheet(
                     existingGoal = target,
                     subjects = subjects,
                     onCancel = { editingGoal = null },
-                    onSubmit = { subjectId, hoursText, minutesText, onResult ->
-                        onUpdateGoal(target.goal.id, subjectId, hoursText, minutesText) { res ->
+                    onSubmit = { subjectId, hoursText, minutesText, preset, customDaysText, onResult ->
+                        onUpdateGoal(target.goal.id, subjectId, hoursText, minutesText, preset, customDaysText) { res ->
                             onResult(res)
                             if (res is GoalMutationResult.Success) {
                                 editingGoal = null
@@ -1619,9 +1630,9 @@ private fun StudyGoalsSheet(
                                 )
                                 Text(
                                     text = if (subjects.isEmpty()) {
-                                        "Create a subject first, then set a 7-day study target to track progress from saved sessions."
+                                        "Create a subject first, then set a study target for 1 day, 7 days, 1 month, 3 months, or custom days."
                                     } else {
-                                        "Set a 7-day hours/minutes target for any subject. Progress updates automatically from saved sessions."
+                                        "Set a subject target for 1 day, 7 days, 1 month, 3 months, or custom days. Progress counts saved sessions by completion time."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = StudyColors.TextSecondary,
@@ -1672,7 +1683,7 @@ private fun StudyGoalsSheet(
             textContentColor = StudyColors.TextSecondary,
             title = { Text("Delete study goal?") },
             text = {
-                Text("Remove the 7-day target for \"${target.subject.name}\"? Your saved study sessions remain intact.")
+                Text("Remove the ${target.durationLabel} target for \"${target.subject.name}\"? Your saved study sessions remain intact.")
             },
             confirmButton = {
                 Button(
@@ -1708,11 +1719,7 @@ private fun StudyGoalProgressRow(
         item.remainingDurationMs > 0L -> "${formatReadableDuration(item.remainingDurationMs)} left"
         else -> "Goal met"
     }
-    val windowMeta = if (item.isWindowExpired) {
-        "${item.windowLabel} (from ${item.startedTimeLabel}) · Ended"
-    } else {
-        "${item.windowLabel} (from ${item.startedTimeLabel}) · ${item.daysRemaining}d left"
-    }
+    val windowMeta = "${item.durationLabel} · ${item.windowLabel} · ${item.timeRemainingLabel}"
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -1821,32 +1828,64 @@ private fun StudyGoalEditorForm(
         subjectId: String?,
         hoursText: String,
         minutesText: String,
+        durationPreset: GoalDurationPreset,
+        customDaysText: String,
         onResult: (GoalMutationResult) -> Unit,
     ) -> Unit,
 ) {
     val isEdit = existingGoal != null
     val initialMinutes = existingGoal?.goal?.targetDurationMinutes ?: 180
-    var selectedSubjectId by rememberSaveable(existingGoal?.goal?.id) {
+    val initialPreset = existingGoal?.goal?.let { GoalDurationPreset.fromGoal(it) } ?: GoalDurationPreset.SEVEN_DAYS
+    val initialCustomDays = existingGoal?.goal?.let { g ->
+        if (g.durationUnit == GoalDurationUnit.DAYS && g.durationValue != 1 && g.durationValue != 7) {
+            g.durationValue.toString()
+        } else {
+            "14"
+        }
+    } ?: "14"
+
+    val formKey = existingGoal?.goal?.id ?: "new_goal"
+    var selectedSubjectId by rememberSaveable(formKey) {
         mutableStateOf(existingGoal?.goal?.subjectId ?: subjects.firstOrNull()?.id)
     }
-    var hoursText by rememberSaveable(existingGoal?.goal?.id) {
+    var selectedPreset by rememberSaveable(formKey) {
+        mutableStateOf(initialPreset)
+    }
+    var customDaysText by rememberSaveable(formKey) {
+        mutableStateOf(initialCustomDays)
+    }
+    var hoursText by rememberSaveable(formKey) {
         mutableStateOf((initialMinutes / 60).toString())
     }
-    var minutesText by rememberSaveable(existingGoal?.goal?.id) {
+    var minutesText by rememberSaveable(formKey) {
         mutableStateOf((initialMinutes % 60).toString())
     }
     var subjectError by remember { mutableStateOf<String?>(null) }
+    var windowError by remember { mutableStateOf<String?>(null) }
     var durationError by remember { mutableStateOf<String?>(null) }
 
     val zoneId = remember { ZoneId.systemDefault() }
-    val today = remember { LocalDate.now(zoneId) }
-    val windowFmt = remember { DateTimeFormatter.ofPattern("MMM d", Locale.US) }
-    val windowText = if (existingGoal != null) {
-        existingGoal.windowLabel
-    } else {
-        "${today.format(windowFmt)} – ${today.plusDays(SubjectStudyGoalValidator.WINDOW_DAYS - 1L).format(windowFmt)}"
+    val anchorWallMs = remember(existingGoal?.goal?.id) {
+        existingGoal?.goal?.createdAtWallMs ?: System.currentTimeMillis()
     }
-    val quickHourPresets = remember { listOf(1, 3, 5, 10) }
+    val previewWindow = remember(anchorWallMs, selectedPreset, customDaysText, zoneId, existingGoal?.goal) {
+        SubjectStudyGoalCalculator.formatWindowPreview(
+            anchorWallMs = anchorWallMs,
+            preset = selectedPreset,
+            customDaysText = customDaysText,
+            zoneId = zoneId,
+            existingGoal = existingGoal?.goal,
+        )
+    }
+    val quickHourPresets = remember(selectedPreset) {
+        when (selectedPreset) {
+            GoalDurationPreset.ONE_DAY -> listOf(1, 2, 4, 6)
+            GoalDurationPreset.SEVEN_DAYS -> listOf(1, 3, 5, 10)
+            GoalDurationPreset.ONE_MONTH -> listOf(10, 20, 40, 60)
+            GoalDurationPreset.THREE_MONTHS -> listOf(30, 60, 100, 150)
+            GoalDurationPreset.CUSTOM_DAYS -> listOf(2, 5, 10, 20)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1858,18 +1897,9 @@ private fun StudyGoalEditorForm(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = if (isEdit) "Edit 7-Day Goal" else "New 7-Day Goal",
+            text = if (isEdit) "Edit Study Goal" else "New Study Goal",
             style = MaterialTheme.typography.headlineSmall,
             color = StudyColors.TextPrimary,
-        )
-        Text(
-            text = if (existingGoal != null) {
-                "Window: ${existingGoal.windowLabel} (started ${existingGoal.startedTimeLabel}). Editing keeps the original start date and creation time."
-            } else {
-                "Window: $windowText (7 local days). Counts saved sessions completed from now through day 7 (excludes drafts and earlier sessions)."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = StudyColors.TextSecondary,
         )
 
         Text(
@@ -1917,6 +1947,77 @@ private fun StudyGoalEditorForm(
             Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
         }
 
+        Text(
+            text = "Goal window",
+            style = MaterialTheme.typography.labelLarge,
+            color = StudyColors.TextSecondary,
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(GoalDurationPreset.entries, key = { it.name }) { preset ->
+                FilterChip(
+                    selected = selectedPreset == preset,
+                    onClick = {
+                        selectedPreset = preset
+                        windowError = null
+                        durationError = null
+                    },
+                    label = { Text(preset.label, maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudyColors.FocusAccentDim,
+                        selectedLabelColor = StudyColors.TextPrimary,
+                        containerColor = StudyColors.SurfaceElevated,
+                        labelColor = StudyColors.TextSecondary,
+                    ),
+                )
+            }
+        }
+
+        if (selectedPreset == GoalDurationPreset.CUSTOM_DAYS) {
+            OutlinedTextField(
+                value = customDaysText,
+                onValueChange = {
+                    customDaysText = it.filter(Char::isDigit)
+                    windowError = null
+                    durationError = null
+                },
+                label = { Text("Custom days (1–365)") },
+                singleLine = true,
+                isError = windowError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        windowError?.let { err ->
+            Text(text = err, style = MaterialTheme.typography.bodyMedium, color = StudyColors.DangerAccent)
+        }
+
+        if (previewWindow != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StudyColors.SurfaceElevated,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (isEdit) {
+                        "Date bounds (from original start): $previewWindow"
+                    } else {
+                        "Date bounds: $previewWindow"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        Text(
+            text = "Study target",
+            style = MaterialTheme.typography.labelLarge,
+            color = StudyColors.TextSecondary,
+        )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(quickHourPresets, key = { it }) { hrs ->
                 FilterChip(
@@ -1977,11 +2078,12 @@ private fun StudyGoalEditorForm(
             }
             Button(
                 onClick = {
-                    onSubmit(selectedSubjectId, hoursText, minutesText) { result ->
+                    onSubmit(selectedSubjectId, hoursText, minutesText, selectedPreset, customDaysText) { result ->
                         when (result) {
                             is GoalMutationResult.Success -> Unit
                             is GoalMutationResult.ValidationFailure -> {
                                 subjectError = result.invalid.subjectError
+                                windowError = result.invalid.windowError
                                 durationError = result.invalid.durationError
                             }
                             is GoalMutationResult.Error -> {
