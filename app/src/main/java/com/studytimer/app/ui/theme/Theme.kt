@@ -84,6 +84,24 @@ fun clockSurfaceSpecFor(style: ClockBackgroundStyle): ClockSurfaceSpec = when (s
         scrimColor = Color.Transparent,
     )
 
+    ClockBackgroundStyle.PURE_WHITE -> ClockSurfaceSpec(
+        background = Color.White,
+        backgroundBottom = Color.White,
+        primaryText = Color(0xFF161616),
+        mutedText = Color(0xFF565656),
+        swatchBorder = Color(0xFF696969),
+        scrimColor = Color.Transparent,
+    )
+
+    ClockBackgroundStyle.IVORY -> ClockSurfaceSpec(
+        background = Color(0xFFFFF9EB),
+        backgroundBottom = Color(0xFFF0E4CF),
+        primaryText = Color(0xFF282017),
+        mutedText = Color(0xFF594B3B),
+        swatchBorder = Color(0xFF7B6752),
+        scrimColor = Color.Transparent,
+    )
+
     ClockBackgroundStyle.DEEP_ESPRESSO -> ClockSurfaceSpec(
         background = Color(0xFF1F1813),
         backgroundBottom = Color(0xFF120E0B),

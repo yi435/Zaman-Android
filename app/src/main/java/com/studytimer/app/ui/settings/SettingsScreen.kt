@@ -2,6 +2,7 @@ package com.studytimer.app.ui.settings
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -35,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -114,15 +117,6 @@ private fun openAppNotificationSettings(context: Context) {
     runCatching { context.startActivity(intent) }
 }
 
-private fun openExactAlarmSettings(context: Context) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-            data = Uri.parse("package:${context.packageName}")
-        }
-        runCatching { context.startActivity(intent) }
-    }
-}
-
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -132,12 +126,12 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
-    onRefreshExactAlarm: () -> Unit,
     onUpdateGlobalAutoTransitions: (autoStartBreak: Boolean, autoStartNextFocus: Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAccentPalette: (AccentPalette) -> Unit,
     onSetPipOnHomeFromFullScreen: (Boolean) -> Unit,
     onSetStartInFullScreen: (Boolean) -> Unit,
+    onSetQuickPause: (Boolean) -> Unit,
     onSetCompletionSound: (CompletionSound) -> Unit,
     onSetCompletionVibration: (Boolean) -> Unit,
     onImportCustomSound: (Context, Uri, (String) -> Unit) -> Unit,
@@ -206,7 +200,6 @@ fun SettingsScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAvailability = evaluateNotificationAvailability(context)
-        onRefreshExactAlarm()
     }
 
     val prefs = uiState.preferences
@@ -261,7 +254,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Permissions & Reliability card (Notifications & Exact Alarms near top)
+        // 2. Notification permission
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -273,7 +266,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Notifications & Alarms",
+                    text = "Notifications",
                     style = MaterialTheme.typography.titleMedium,
                     color = StudyColors.TextPrimary,
                 )
@@ -284,11 +277,6 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Notifications",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = StudyColors.TextPrimary,
-                        )
                         Text(
                             text = when (notificationAvailability) {
                                 NotificationAvailability.ENABLED -> "Enabled"
@@ -348,45 +336,6 @@ fun SettingsScreen(
                             ) {
                                 Text("Settings")
                             }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = StudyColors.BorderSubtle)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Exact alarms (optional)",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = StudyColors.TextPrimary,
-                        )
-                        Text(
-                            text = if (uiState.exactAlarmGranted) {
-                                "Allowed"
-                            } else {
-                                "Off — may delay alerts"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (uiState.exactAlarmGranted) {
-                                StudyColors.BreakAccent
-                            } else {
-                                StudyColors.DangerAccent
-                            },
-                        )
-                    }
-                    if (!uiState.exactAlarmGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Spacer(modifier = Modifier.width(10.dp))
-                        FilledTonalButton(
-                            onClick = { openExactAlarmSettings(context) },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("Allow")
                         }
                     }
                 }
@@ -652,6 +601,12 @@ fun SettingsScreen(
                     onCheckedChange = onSetStartInFullScreen,
                 )
                 SettingsToggleRow(
+                    title = "Quick Pause",
+                    subtitle = "Tap the clock to pause or resume.",
+                    checked = appearance.quickPauseEnabled,
+                    onCheckedChange = onSetQuickPause,
+                )
+                SettingsToggleRow(
                     title = "Picture-in-Picture from Full Screen",
                     subtitle = if (deviceSupportsPip) {
                         "Floating timer when pressing Home from full screen."
@@ -754,6 +709,21 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+        TextButton(
+            onClick = {
+                val sourceUrl = Uri.parse("https://github.com/yi435/Zaman")
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, sourceUrl))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show()
+                }
+            },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Text("Zaman on GitHub")
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
         }
     }
 

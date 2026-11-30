@@ -59,6 +59,10 @@ class ZamanBackupCodecTest {
         assertTrue(parsed.backup.sessions.isEmpty())
         assertTrue(parsed.backup.goals.isEmpty())
         assertNotNull(parsed.backup.settings)
+        assertFalse(parsed.backup.settings!!.appearance.quickPauseEnabled)
+        val oldV2Json = encoded.jsonContent.replace(",\n      \"quickPauseEnabled\": false", "")
+        val oldV2 = ZamanBackupCodec.parseAndValidate(oldV2Json) as BackupParseResult.Valid
+        assertFalse(oldV2.backup.settings!!.appearance.quickPauseEnabled)
         assertNull(parsed.backup.media.clockPhotoBytes)
         assertNull(parsed.backup.media.customSound)
     }
@@ -148,6 +152,7 @@ class ZamanBackupCodecTest {
             clockFontStyle = ClockFontStyle.PRECISION_MONO,
             clockBackgroundStyle = ClockBackgroundStyle.CUSTOM_PHOTO,
             hasCustomClockBackground = true,
+            quickPauseEnabled = true,
         )
         val alerts = AlertSettings(
             completionSound = CompletionSound.CUSTOM,
@@ -209,6 +214,7 @@ class ZamanBackupCodecTest {
         assertTrue(s.appearance.keepScreenOnWhileRunning)
         assertEquals(ClockFontStyle.PRECISION_MONO, s.appearance.clockFontStyle)
         assertEquals(ClockBackgroundStyle.CUSTOM_PHOTO, s.appearance.clockBackgroundStyle)
+        assertTrue(s.appearance.quickPauseEnabled)
         assertEquals(CompletionSound.CUSTOM, s.alerts.completionSound)
         assertFalse(s.alerts.vibrationEnabled)
 

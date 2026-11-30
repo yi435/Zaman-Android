@@ -316,6 +316,10 @@ class TimerRepository(
         preferences.setStartInFullScreen(enabled)
     }
 
+    suspend fun setQuickPause(enabled: Boolean) {
+        preferences.setQuickPause(enabled)
+    }
+
     suspend fun setKeepScreenOnWhileRunning(enabled: Boolean) {
         preferences.setKeepScreenOnWhileRunning(enabled)
     }

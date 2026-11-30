@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -48,6 +49,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
@@ -64,7 +67,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -77,7 +79,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -95,12 +96,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -254,6 +257,16 @@ fun FocusScreen(
     val isCompactWidth = LocalConfiguration.current.screenWidthDp < 360
     val isTimerActive = display.status != TimerStatus.IDLE
     val appearance = uiState.appearance
+    val onQuickPause = if (appearance.quickPauseEnabled) {
+        when (display.status) {
+            TimerStatus.RUNNING -> onPause
+            TimerStatus.PAUSED -> onResume
+            TimerStatus.IDLE -> null
+        }
+    } else {
+        null
+    }
+    val quickPauseLabel = if (display.status == TimerStatus.PAUSED) "Resume timer" else "Pause timer"
     val formattedTime = formatDuration(display.displayMs, countUp = isCountUpDisplay)
     val clockFontFamily = clockFontFamilyFor(appearance.clockFontStyle)
 
@@ -298,6 +311,8 @@ fun FocusScreen(
             onCustomBackgroundSaved = onCustomBackgroundSaved,
             onCustomBackgroundRemoved = onCustomBackgroundRemoved,
             onExitFullScreen = { onToggleFullScreen(false) },
+            onQuickPause = onQuickPause,
+            quickPauseLabel = quickPauseLabel,
             onStart = onStart,
             onPause = onPause,
             onResume = onResume,
@@ -396,26 +411,28 @@ fun FocusScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                // Authoritative Reading Room Clock Numerals (tappable in Pomodoro/Countdown to edit inline)
-                val canTapClockToEdit = display.mode != TimerMode.STOPWATCH && !isTimerActive
-                val clockModifier = if (canTapClockToEdit) {
-                    Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Edit timer durations",
-                            onClick = {
-                                if (!isTimerActive && display.mode == TimerMode.POMODORO) {
-                                    showInlinePomodoroSheet = true
-                                } else if (!isTimerActive && display.mode == TimerMode.CUSTOM_COUNTDOWN) {
-                                    showInlineCountdownSheet = true
-                                }
-                            },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                } else {
-                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                val onEditClock: (() -> Unit)? = when {
+                    isTimerActive -> null
+                    display.mode == TimerMode.POMODORO -> ({ showInlinePomodoroSheet = true })
+                    display.mode == TimerMode.CUSTOM_COUNTDOWN -> ({ showInlineCountdownSheet = true })
+                    else -> null
                 }
+                val onClockTap = onQuickPause ?: onEditClock
+                val clockModifier = Modifier
+                    .then(
+                        if (onClockTap != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = if (onQuickPause != null) quickPauseLabel else "Edit timer durations",
+                                    onClick = onClockTap,
+                                )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
 
                 val normalSizeSp = computeClockNumeralSizeSp(
                     formattedTime = formattedTime,
@@ -912,6 +929,8 @@ private fun FullScreenClockView(
     onCustomBackgroundSaved: () -> Unit,
     onCustomBackgroundRemoved: () -> Unit,
     onExitFullScreen: () -> Unit,
+    onQuickPause: (() -> Unit)?,
+    quickPauseLabel: String,
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -925,7 +944,8 @@ private fun FullScreenClockView(
     val display = uiState.display
     val appearance = uiState.appearance
     val configuration = LocalConfiguration.current
-    val compactTimerActions = configuration.screenWidthDp / configuration.fontScale < 360
+    val showActionLabels = configuration.screenWidthDp / configuration.fontScale >= 245
+    val shortScreen = configuration.screenHeightDp < 420
 
     var controlsVisible by remember { mutableStateOf(false) }
     var activeChooser by remember { mutableStateOf(FullScreenChooser.NONE) }
@@ -984,9 +1004,11 @@ private fun FullScreenClockView(
         fontStyle = appearance.clockFontStyle,
         isFullScreen = true,
         isCompactWidth = isCompactWidth,
-    )
+    ).let { size ->
+        if (shortScreen && activeChooser != FullScreenChooser.NONE) size.coerceAtMost(48) else size
+    }
 
-    val clockColor = if (isBreakPhase) StudyColors.BreakAccent else surfaceSpec.primaryText
+    val clockColor = surfaceSpec.primaryText
     val subTextColor = surfaceSpec.mutedText
 
     Box(
@@ -1013,7 +1035,6 @@ private fun FullScreenClockView(
             )
         }
 
-        // Full-screen tap target: keeps idle & active surfaces unobstructed and reveals controls on tap
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1030,367 +1051,264 @@ private fun FullScreenClockView(
                             controlsVisible = true
                         }
                     },
-                )
-                .padding(horizontal = 20.dp, vertical = 28.dp),
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = if (shortScreen) 10.dp else 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Unobstructed centered numerals (zero decorative chrome)
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (isBreakPhase) {
-                    Text(
-                        text = if (isOpenEndedBreak) "Break" else if (display.phase == TimerPhase.LONG_BREAK) "Long Break" else "Short Break",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = StudyColors.BreakAccent,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-                Text(
-                    text = formattedTime,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = clockFontFamily,
-                        fontSize = clockSizeSp.sp,
-                        lineHeight = (clockSizeSp + 8).sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = clockColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Full-screen timer $formattedTime"
+            AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut()) {
+                FullScreenTopBar(
+                    chooser = activeChooser,
+                    isCompactWidth = isCompactWidth,
+                    onToggleChooser = { chooser ->
+                        activeChooser = if (activeChooser == chooser) FullScreenChooser.NONE else chooser
                     },
+                    onExit = onExitFullScreen,
                 )
-                if (display.status == TimerStatus.PAUSED) {
-                    Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (isBreakPhase) {
+                        Text(
+                            text = when {
+                                isOpenEndedBreak -> "Break"
+                                display.phase == TimerPhase.LONG_BREAK -> "Long Break"
+                                else -> "Short Break"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = subTextColor,
+                        )
+                    }
+                    val clockTapModifier = if (onQuickPause != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = quickPauseLabel,
+                                onClick = onQuickPause,
+                            )
+                    } else {
+                        Modifier
+                    }
                     Text(
-                        text = "Paused",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = subTextColor,
+                        text = formattedTime,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = clockFontFamily,
+                            fontSize = clockSizeSp.sp,
+                            lineHeight = (clockSizeSp + 8).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = clockColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = clockTapModifier.semantics {
+                            contentDescription = "Full-screen timer $formattedTime"
+                        },
                     )
+                    if (display.status == TimerStatus.PAUSED) {
+                        Text(
+                            text = "Paused",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = subTextColor,
+                        )
+                    }
                 }
             }
 
-            // Subtle first-entry cue (fades out automatically)
-            AnimatedVisibility(
-                visible = showEntryHint && !controlsVisible,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
+            AnimatedVisibility(visible = showEntryHint && !controlsVisible, enter = fadeIn(), exit = fadeOut()) {
                 Text(
-                    text = "Tap anywhere for controls · Back to exit",
+                    text = if (onQuickPause != null) "Tap the clock to pause or resume. Tap outside for controls."
+                    else "Tap for controls · Back to exit",
                     style = MaterialTheme.typography.bodyMedium,
                     color = subTextColor,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    textAlign = TextAlign.Center,
                 )
             }
 
-            // Tap-to-reveal controls: Font & Background choosers, Keep screen on, and session actions
-            AnimatedVisibility(
-                visible = controlsVisible,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Top revealed bar: Font chooser, Background chooser, Exit
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+            AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut()) {
+                when (activeChooser) {
+                    FullScreenChooser.FONT -> FullScreenFontChooserStrip(
+                        selectedFont = appearance.clockFontStyle,
+                        previewTime = formattedTime,
+                        onSelectFont = onSetClockFontStyle,
+                    )
+
+                    FullScreenChooser.BACKGROUND -> FullScreenBackgroundChooserStrip(
+                        selectedBackground = effectiveBg,
+                        hasCustomPhoto = hasLoadedCustomPhoto,
+                        customPhotoBitmap = customPhotoBitmap,
+                        previewTime = formattedTime,
+                        clockFontStyle = appearance.clockFontStyle,
+                        photoError = photoStatusError,
+                        onSelectBackground = onSetClockBackgroundStyle,
+                        onImportPhoto = { photoPickerLauncher.launch(arrayOf("image/*")) },
+                        onRemovePhoto = {
+                            photoStatusError = null
+                            scope.launch {
+                                ClockBackgroundStorage.clear(context)
+                                photoRevision += 1
+                                onCustomBackgroundRemoved()
+                            }
+                        },
+                    )
+
+                    FullScreenChooser.NONE -> Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = StudyColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val fontSelected = activeChooser == FullScreenChooser.FONT
-                            Surface(
-                                onClick = {
-                                    activeChooser = if (fontSelected) FullScreenChooser.NONE else FullScreenChooser.FONT
-                                },
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (fontSelected) StudyColors.FocusAccentDim else StudyColors.Surface.copy(alpha = 0.90f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (fontSelected) StudyColors.FocusAccent else StudyColors.BorderSubtle,
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.TextFields,
-                                        contentDescription = null,
-                                        tint = StudyColors.TextPrimary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = "Font",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = StudyColors.TextPrimary,
-                                    )
-                                }
-                            }
-
-                            val bgSelected = activeChooser == FullScreenChooser.BACKGROUND
-                            Surface(
-                                onClick = {
-                                    activeChooser = if (bgSelected) FullScreenChooser.NONE else FullScreenChooser.BACKGROUND
-                                },
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (bgSelected) StudyColors.FocusAccentDim else StudyColors.Surface.copy(alpha = 0.90f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (bgSelected) StudyColors.FocusAccent else StudyColors.BorderSubtle,
-                                ),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Contrast,
-                                        contentDescription = null,
-                                        tint = StudyColors.TextPrimary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = if (isCompactWidth) "Bg" else "Background",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = StudyColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            onClick = onExitFullScreen,
-                            shape = RoundedCornerShape(999.dp),
-                            color = StudyColors.Surface.copy(alpha = 0.90f),
-                            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-                            modifier = Modifier.semantics {
-                                contentDescription = "Exit full-screen clock"
-                            },
+                        Row(
+                            modifier = Modifier.padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FullscreenExit,
-                                    contentDescription = null,
-                                    tint = StudyColors.TextPrimary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Exit",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = StudyColors.TextPrimary,
-                                )
-                            }
-                        }
-                    }
-
-                    // Bottom revealed deck: optional instant Font/Background chooser + Awake switch + Timer actions
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (activeChooser == FullScreenChooser.FONT) {
-                            FullScreenFontChooserStrip(
-                                selectedFont = appearance.clockFontStyle,
-                                previewTime = formattedTime,
-                                onSelectFont = onSetClockFontStyle,
-                            )
-                        } else if (activeChooser == FullScreenChooser.BACKGROUND) {
-                            FullScreenBackgroundChooserStrip(
-                                selectedBackground = effectiveBg,
-                                hasCustomPhoto = hasLoadedCustomPhoto,
-                                customPhotoBitmap = customPhotoBitmap,
-                                previewTime = formattedTime,
-                                clockFontStyle = appearance.clockFontStyle,
-                                photoError = photoStatusError,
-                                onSelectBackground = onSetClockBackgroundStyle,
-                                onImportPhoto = { photoPickerLauncher.launch(arrayOf("image/*")) },
-                                onRemovePhoto = {
-                                    photoStatusError = null
-                                    scope.launch {
-                                        ClockBackgroundStorage.clear(context)
-                                        photoRevision += 1
-                                        onCustomBackgroundRemoved()
-                                    }
-                                },
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = StudyColors.Surface.copy(alpha = 0.92f),
-                            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                            val keepAwake = appearance.keepScreenOnWhileRunning
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (keepAwake) StudyColors.FocusAccentDim else Color.Transparent)
+                                    .semantics { contentDescription = "Keep screen on" }
+                                    .toggleable(keepAwake, role = Role.Switch, onValueChange = onSetKeepScreenOn)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                // Keep screen on switch (shared across Focus, Pomodoro, Countdown; foreground/running semantics preserved)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .toggleable(
-                                            value = appearance.keepScreenOnWhileRunning,
-                                            role = Role.Switch,
-                                            onValueChange = onSetKeepScreenOn,
-                                        )
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Keep screen on",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = StudyColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Switch(
-                                        checked = appearance.keepScreenOnWhileRunning,
-                                        onCheckedChange = null,
-                                    )
+                                ClockActionContent("Awake", Icons.Rounded.LightMode, showActionLabels, StudyColors.TextPrimary)
+                            }
+
+                            val status = display.status
+                            val transportLabel = when (status) {
+                                TimerStatus.IDLE -> "Start"
+                                TimerStatus.RUNNING -> "Pause"
+                                TimerStatus.PAUSED -> "Resume"
+                            }
+                            val onTransport = when (status) {
+                                TimerStatus.IDLE -> onStart
+                                TimerStatus.RUNNING -> onPause
+                                TimerStatus.PAUSED -> onResume
+                            }
+                            FullScreenAction(
+                                label = transportLabel,
+                                icon = if (status == TimerStatus.RUNNING) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                onClick = onTransport,
+                                showLabel = showActionLabels,
+                                containerColor = accent,
+                                contentColor = onAccent,
+                            )
+
+                            if (isBreakPhase) {
+                                FullScreenAction(
+                                    label = if (isOpenEndedBreak) "Focus" else "Skip",
+                                    description = if (isOpenEndedBreak) "Back to Focus" else "Skip break",
+                                    icon = Icons.Rounded.SkipNext,
+                                    onClick = onSkipPhase,
+                                    showLabel = showActionLabels,
+                                )
+                            } else if (status != TimerStatus.IDLE) {
+                                if (display.phase == TimerPhase.STOPWATCH) {
+                                    FullScreenAction("Break", Icons.Rounded.Coffee, onOpenBreakPicker, showActionLabels)
                                 }
-
-                                HorizontalDivider(color = StudyColors.BorderSubtle)
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    when {
-                                        display.status == TimerStatus.IDLE -> {
-                                            Button(
-                                                onClick = onStart,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = accent,
-                                                    contentColor = onAccent,
-                                                ),
-                                            ) {
-                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Start")
-                                            }
-                                        }
-
-                                        compactTimerActions -> {
-                                            val running = display.status == TimerStatus.RUNNING
-                                            FilledTonalIconButton(
-                                                onClick = if (running) onPause else onResume,
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .semantics {
-                                                        contentDescription = if (running) "Pause" else "Resume"
-                                                    },
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                    contentDescription = null,
-                                                )
-                                            }
-                                        }
-
-                                        display.status == TimerStatus.RUNNING -> {
-                                            FilledTonalButton(
-                                                onClick = onPause,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(12.dp),
-                                            ) {
-                                                Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Pause")
-                                            }
-                                        }
-
-                                        else -> {
-                                            Button(
-                                                onClick = onResume,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = accent,
-                                                    contentColor = onAccent,
-                                                ),
-                                            ) {
-                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Resume")
-                                            }
-                                        }
-                                    }
-
-                                    if (display.mode == TimerMode.STOPWATCH && display.phase == TimerPhase.STOPWATCH && display.status != TimerStatus.IDLE) {
-                                        OutlinedButton(
-                                            onClick = onOpenBreakPicker,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                        ) {
-                                            Text("Break")
-                                        }
-                                    }
-
-                                    if (isBreakPhase) {
-                                        OutlinedButton(
-                                            onClick = onSkipPhase,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                        ) {
-                                            Text(if (isOpenEndedBreak) "Back to Focus" else "Skip Break")
-                                        }
-                                    } else if (display.status != TimerStatus.IDLE) {
-                                        OutlinedButton(
-                                            onClick = onFinishEarly,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                        ) {
-                                            Text("Finish")
-                                        }
-                                        Button(
-                                            onClick = onFinishAndSave,
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = accent,
-                                                contentColor = onAccent,
-                                            ),
-                                            modifier = Modifier.semantics {
-                                                contentDescription = "Finish and save"
-                                            },
-                                        ) {
-                                            Text("Save", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        }
-                                    }
-                                }
+                                FullScreenAction("Finish", Icons.Rounded.Stop, onFinishEarly, showActionLabels)
+                                FullScreenAction(
+                                    label = "Save",
+                                    description = "Finish and save",
+                                    icon = Icons.Rounded.Save,
+                                    onClick = onFinishAndSave,
+                                    showLabel = showActionLabels,
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FullScreenTopBar(
+    chooser: FullScreenChooser,
+    isCompactWidth: Boolean,
+    onToggleChooser: (FullScreenChooser) -> Unit,
+    onExit: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FullScreenAction(
+                label = "Font",
+                icon = Icons.Rounded.TextFields,
+                onClick = { onToggleChooser(FullScreenChooser.FONT) },
+                containerColor = if (chooser == FullScreenChooser.FONT) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+            )
+            FullScreenAction(
+                label = if (isCompactWidth) "Bg" else "Background",
+                description = "Background",
+                icon = Icons.Rounded.Contrast,
+                onClick = { onToggleChooser(FullScreenChooser.BACKGROUND) },
+                containerColor = if (chooser == FullScreenChooser.BACKGROUND) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+            )
+        }
+        FullScreenAction(
+            label = "Exit",
+            description = "Exit full-screen clock",
+            icon = Icons.Rounded.FullscreenExit,
+            onClick = onExit,
+            containerColor = StudyColors.SurfaceElevated,
+        )
+    }
+}
+
+@Composable
+private fun FullScreenAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    showLabel: Boolean = true,
+    description: String = label,
+    containerColor: Color = Color.Transparent,
+    contentColor: Color = StudyColors.TextPrimary,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = description },
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ClockActionContent(label, icon, showLabel, contentColor)
+        }
+    }
+}
+
+@Composable
+private fun ClockActionContent(label: String, icon: ImageVector, showLabel: Boolean, color: Color) {
+    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+    if (showLabel) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics { },
+        )
     }
 }
 
@@ -1469,13 +1387,7 @@ private fun FullScreenBackgroundChooserStrip(
     onRemovePhoto: () -> Unit,
 ) {
     val builtInStyles = remember {
-        listOf(
-            ClockBackgroundStyle.WARM_INK,
-            ClockBackgroundStyle.PURE_BLACK,
-            ClockBackgroundStyle.DEEP_ESPRESSO,
-            ClockBackgroundStyle.MIDNIGHT_STUDY,
-            ClockBackgroundStyle.FOREST_ARCHIVE,
-        )
+        ClockBackgroundStyle.entries.filter { it != ClockBackgroundStyle.CUSTOM_PHOTO }
     }
     val fontFamily = clockFontFamilyFor(clockFontStyle)
 

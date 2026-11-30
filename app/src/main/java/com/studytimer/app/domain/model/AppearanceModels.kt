@@ -51,6 +51,8 @@ enum class ClockFontStyle(
 enum class ClockBackgroundStyle(val label: String) {
     WARM_INK("Warm Ink"),
     PURE_BLACK("Pure Black"),
+    PURE_WHITE("Pure White"),
+    IVORY("Ivory"),
     DEEP_ESPRESSO("Espresso"),
     MIDNIGHT_STUDY("Midnight"),
     FOREST_ARCHIVE("Forest"),
@@ -72,6 +74,7 @@ data class AppearanceSettings(
     val customClockBackgroundRevision: Long = 0L,
     val pipOnHomeFromFullScreenEnabled: Boolean = true,
     val startInFullScreenEnabled: Boolean = false,
+    val quickPauseEnabled: Boolean = false,
 )
 
 fun resolveEffectiveClockBackground(

@@ -300,7 +300,8 @@ object ZamanBackupCodec {
         sb.append("      \"clockFontStyle\": ").append(jsonString(app.clockFontStyle.name)).append(",\n")
         sb.append("      \"clockBackgroundStyle\": ").append(jsonString(app.clockBackgroundStyle.name)).append(",\n")
         sb.append("      \"pipOnHomeFromFullScreenEnabled\": ").append(app.pipOnHomeFromFullScreenEnabled).append(",\n")
-        sb.append("      \"startInFullScreenEnabled\": ").append(app.startInFullScreenEnabled).append('\n')
+        sb.append("      \"startInFullScreenEnabled\": ").append(app.startInFullScreenEnabled).append(",\n")
+        sb.append("      \"quickPauseEnabled\": ").append(app.quickPauseEnabled).append('\n')
         sb.append("    },\n")
 
         val alerts = payload.alerts
@@ -788,6 +789,7 @@ object ZamanBackupCodec {
             hasCustomClockBackground = hasPhoto,
             pipOnHomeFromFullScreenEnabled = pipEnabled,
             startInFullScreenEnabled = startFullScreen,
+            quickPauseEnabled = appObj.optBool("quickPauseEnabled") ?: false,
         )
 
         // Alerts (safe fallback if CUSTOM is selected without embedded sound bytes)

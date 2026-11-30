@@ -63,6 +63,7 @@ data class TimeBucket(
     val sessionCount: Int,
     val isCurrent: Boolean = false,
     val bucketKey: String = "${startDate}_${endDateExclusive}",
+    val detailLabel: String = accessibleLabel,
 )
 
 data class StudyStatisticsSnapshot(
@@ -126,6 +127,8 @@ object StudyStatisticsCalculator {
         DateTimeFormatter.ofPattern("MMMM uuuu", Locale.US)
     private val HOUR_ACCESSIBLE_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm z", Locale.US)
+    private val HOUR_DETAIL_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
     fun defaultHighlightedBucketIndex(buckets: List<TimeBucket>): Int? {
         if (buckets.isEmpty()) return null
@@ -690,6 +693,7 @@ object StudyStatisticsCalculator {
                 sessionCount = items.size,
                 isCurrent = nowWallMs in startMs until endMs,
                 bucketKey = "hour_$startMs",
+                detailLabel = "${cursor.format(HOUR_DETAIL_FORMAT)}–${next.format(HOUR_DETAIL_FORMAT)}",
             )
             cursor = next
         }

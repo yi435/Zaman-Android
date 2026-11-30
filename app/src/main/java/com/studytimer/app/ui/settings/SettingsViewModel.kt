@@ -43,7 +43,6 @@ data class SettingsUiState(
     val preferences: TimerPreferencesSnapshot = TimerPreferencesSnapshot(),
     val appearance: AppearanceSettings = AppearanceSettings(),
     val alertSettings: AlertSettings = AlertSettings(),
-    val exactAlarmGranted: Boolean = true,
     val isImportingSound: Boolean = false,
     val soundImportStatus: DataOperationStatus = DataOperationStatus.Idle,
     val isDataOperationRunning: Boolean = false,
@@ -83,14 +82,12 @@ class SettingsViewModel(
         timerRepository.preferencesSnapshotFlow,
         timerRepository.appearanceSettingsFlow,
         timerRepository.alertSettingsFlow,
-        timerRepository.exactAlarmGranted,
         opsFlow,
-    ) { prefs, appearance, alerts, exactAlarm, ops ->
+    ) { prefs, appearance, alerts, ops ->
         SettingsUiState(
             preferences = prefs,
             appearance = appearance,
             alertSettings = alerts,
-            exactAlarmGranted = exactAlarm,
             isImportingSound = ops.soundRunning,
             soundImportStatus = ops.soundStatus,
             isDataOperationRunning = ops.dataRunning,
@@ -102,10 +99,6 @@ class SettingsViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SettingsUiState(),
     )
-
-    fun refreshExactAlarmStatus() {
-        timerRepository.refreshExactAlarmStatus()
-    }
 
     fun updateGlobalAutoTransitions(autoStartBreak: Boolean, autoStartNextFocus: Boolean) {
         viewModelScope.launch {
@@ -137,6 +130,12 @@ class SettingsViewModel(
     fun setStartInFullScreen(enabled: Boolean) {
         viewModelScope.launch {
             timerRepository.setStartInFullScreen(enabled)
+        }
+    }
+
+    fun setQuickPause(enabled: Boolean) {
+        viewModelScope.launch {
+            timerRepository.setQuickPause(enabled)
         }
     }
 

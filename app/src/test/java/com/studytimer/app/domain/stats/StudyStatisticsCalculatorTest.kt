@@ -438,6 +438,7 @@ class StudyStatisticsCalculatorTest {
         val springSeries = StudyStatisticsCalculator.resolveChartSeries(springStats, ChartGranularity.DAILY, ChartVisualStyle.BARS)
         assertEquals(23, springSeries.buckets.size)
         assertEquals(1_200_000L, springSeries.buckets.sumOf { it.totalDurationMs })
+        assertEquals("14:00–15:00", springSeries.buckets.single { it.isCurrent }.detailLabel)
 
         // 2026-11-01: 25-hour fall-back DST day (two distinct 1:00 AM hours)
         val fallStart = LocalDate.of(2026, 11, 1).atStartOfDay(zone)
@@ -459,6 +460,8 @@ class StudyStatisticsCalculatorTest {
         assertEquals(25, fallStats.hourlyBuckets.map { it.bucketKey }.toSet().size)
         assertEquals(600_000L, fallStats.hourlyBuckets[1].totalDurationMs)
         assertEquals(900_000L, fallStats.hourlyBuckets[2].totalDurationMs)
+        assertEquals("01:00–01:00", fallStats.hourlyBuckets[1].detailLabel)
+        assertEquals("01:00–02:00", fallStats.hourlyBuckets[2].detailLabel)
     }
 
     @Test

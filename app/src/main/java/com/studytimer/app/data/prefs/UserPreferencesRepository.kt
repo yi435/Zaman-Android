@@ -109,6 +109,7 @@ class UserPreferencesRepository(
             customClockBackgroundRevision = prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L,
             pipOnHomeFromFullScreenEnabled = prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] ?: true,
             startInFullScreenEnabled = prefs[KEY_START_IN_FULLSCREEN] ?: false,
+            quickPauseEnabled = prefs[KEY_QUICK_PAUSE] ?: false,
         )
     }
 
@@ -437,6 +438,12 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun setQuickPause(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_QUICK_PAUSE] = enabled
+        }
+    }
+
     suspend fun setKeepScreenOnWhileRunning(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_KEEP_SCREEN_ON] = enabled
@@ -695,6 +702,7 @@ class UserPreferencesRepository(
                 prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] = hasPhoto
                 prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] = settings.appearance.pipOnHomeFromFullScreenEnabled
                 prefs[KEY_START_IN_FULLSCREEN] = settings.appearance.startInFullScreenEnabled
+                prefs[KEY_QUICK_PAUSE] = settings.appearance.quickPauseEnabled
 
                 // Optional daily study target
                 val dailyTarget = settings.dailyStudyTargetMinutes
@@ -752,6 +760,7 @@ class UserPreferencesRepository(
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_while_running")
         private val KEY_PIP_ON_HOME_FROM_FULLSCREEN = booleanPreferencesKey("pip_on_home_from_fullscreen")
         private val KEY_START_IN_FULLSCREEN = booleanPreferencesKey("start_in_fullscreen")
+        private val KEY_QUICK_PAUSE = booleanPreferencesKey("quick_pause")
 
         // Additive Slice 3C completion alert keys
         private val KEY_GLOBAL_AUTO_START_BREAK = booleanPreferencesKey("global_auto_start_break")

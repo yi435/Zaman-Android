@@ -2,6 +2,13 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Full-Screen Controls, Quick Pause, and Launcher Icon
+
+- Replaced the full-screen action panel with a compact row of controls and added **Pure White** and **Ivory** clock backgrounds.
+- Added opt-in **Quick Pause** in Settings and included it in portable backups.
+- Shortened the **Today** activity chart’s hourly labels, removed the exact-alarm row from Settings, and added a link to the source repository.
+- Updated the launcher icon using the supplied stopwatch artwork.
+
 ## Daily Study Target, Chart Ranges, and Compact Phone Layout
 - Added an optional daily target under **Study Goals**. It appears in **Today** when enabled and is included in portable backups.
 - Added hourly chart buckets for Today, daily buckets for This week, and weekly or monthly buckets for All time. Added a calendar to manual logging with typed-date entry retained.

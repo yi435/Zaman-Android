@@ -58,8 +58,9 @@ class AppearanceModelsTest {
         assertEquals(ClockFontStyle.EDITORIAL_SERIF, ClockFontStyle.fromStored("comic"))
 
         // Clock backgrounds + missing custom photo fallback
-        assertEquals(6, ClockBackgroundStyle.entries.size)
         assertEquals(ClockBackgroundStyle.PURE_BLACK, ClockBackgroundStyle.fromStored("pure_black"))
+        assertEquals(ClockBackgroundStyle.PURE_WHITE, ClockBackgroundStyle.fromStored("pure_white"))
+        assertEquals(ClockBackgroundStyle.IVORY, ClockBackgroundStyle.fromStored("IVORY"))
         assertEquals(ClockBackgroundStyle.DEEP_ESPRESSO, ClockBackgroundStyle.fromStored("DEEP_ESPRESSO"))
         assertEquals(ClockBackgroundStyle.MIDNIGHT_STUDY, ClockBackgroundStyle.fromStored("midnight_study"))
         assertEquals(ClockBackgroundStyle.FOREST_ARCHIVE, ClockBackgroundStyle.fromStored("forest_archive"))

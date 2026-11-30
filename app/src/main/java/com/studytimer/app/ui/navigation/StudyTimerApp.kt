@@ -262,12 +262,12 @@ fun StudyTimerApp(
             composable(AppDestination.SETTINGS.route) {
                 SettingsScreen(
                     uiState = settingsUiState,
-                    onRefreshExactAlarm = settingsViewModel::refreshExactAlarmStatus,
                     onUpdateGlobalAutoTransitions = settingsViewModel::updateGlobalAutoTransitions,
                     onSetThemeMode = settingsViewModel::setThemeMode,
                     onSetAccentPalette = settingsViewModel::setAccentPalette,
                     onSetPipOnHomeFromFullScreen = settingsViewModel::setPipOnHomeFromFullScreen,
                     onSetStartInFullScreen = settingsViewModel::setStartInFullScreen,
+                    onSetQuickPause = settingsViewModel::setQuickPause,
                     onSetCompletionSound = settingsViewModel::setCompletionSound,
                     onSetCompletionVibration = settingsViewModel::setCompletionVibration,
                     onImportCustomSound = settingsViewModel::importCustomSound,
