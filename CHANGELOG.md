@@ -2,6 +2,11 @@
 
 All notable prototype milestones for Study Timer (`com.studytimer.app`, `versionName 0.1.0`).
 
+## Portable Local Backup & Restore (`schemaVersion = 2`)
+- Added pure Kotlin versioned portable backup codec (`domain/export/ZamanBackupCodec.kt`, zero external dependencies) exporting logical subjects, exact-millisecond saved sessions with stable IDs, study goals (`v1` & `v2`), split Pomodoro & Countdown presets, global auto-start transitions, appearance & alert preferences, and bounded optional custom media (clock photo `<= 4 MB`, custom alert audio `<= 10 MB`), while excluding runtime alarm schedules, permission grants, active timer anchors, and unsaved drafts.
+- Added strict up-front validation (`parseAndValidate`, 20 MB read ceiling, referential integrity, enum/bounds/base64 checks, safe fallback when custom media is omitted, backward compatibility with legacy `schemaVersion = 1` archives), media/channel pre-staging, and atomic deterministic Replace restore in `TimerRepository.restorePortableBackup(...)` so corrupt, invalid, cancelled, or failed restores leave existing data untouched.
+- Placed direct **Save Backup**, **Restore Backup** (with validated count summary & Replace confirmation dialog), and **Erase Study Data** controls in a bottom **Backup & Data** card on `SettingsScreen`, removing the redundant Settings `Subjects` shortcut and separate `Data & privacy` drill-in screen.
+
 ## Separate Pomodoro and Countdown Presets
 - Split Pomodoro and Countdown into independent preset collections, active selections, mode-scoped validators/codecs (`PomodoroPresetCodec`, `CountdownPresetCodec`), and Focus duration sheets/dialogs (Pomodoro exposes only focus/short/long/cadence + `Reset 25/5/15`; Countdown exposes only minutes + `Reset 30m`).
 - Added idempotent `PresetSplitResolver` upgrade materialization so legacy mixed `v1` presets populate both Pomodoro and Countdown collections and preserve the prior active selection in both modes until each mode is changed individually, while keeping shared breaks sourced from saved Pomodoro break duration.

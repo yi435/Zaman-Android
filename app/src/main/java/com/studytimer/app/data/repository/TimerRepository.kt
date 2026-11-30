@@ -20,8 +20,26 @@ import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.StudySession
 import com.studytimer.app.domain.model.TimerMode
+import android.content.Context
+import com.studytimer.app.data.os.ClockBackgroundStorage
+import com.studytimer.app.data.os.CustomSoundImportResult
+import com.studytimer.app.data.os.CustomSoundStorage
+import com.studytimer.app.domain.export.BackupRestoreExecutor
+import com.studytimer.app.domain.export.BackupRestoreOutcome
+import com.studytimer.app.domain.export.BackupRestoreSteps
+import com.studytimer.app.domain.export.PortableBackupMedia
+import com.studytimer.app.domain.export.PortableCustomSound
 import com.studytimer.app.domain.export.StudyDataExportSnapshot
 import com.studytimer.app.domain.export.StudyDataExporter
+import com.studytimer.app.domain.export.ValidatedZamanBackup
+import com.studytimer.app.domain.export.ZamanBackupCodec
+import com.studytimer.app.domain.export.ZamanBackupExportResult
+import com.studytimer.app.domain.export.ZamanBackupPayload
+import com.studytimer.app.data.db.SubjectEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
 import com.studytimer.app.domain.model.TimerPolicy
 import com.studytimer.app.domain.timer.EngineEffect
 import com.studytimer.app.domain.timer.TimerCommand
@@ -44,6 +62,22 @@ data class BulkEraseResult(
     val subjectsDeleted: Int,
     val draftsDeleted: Int,
 )
+
+data class BackupRestoreSummary(
+    val schemaVersion: Int,
+    val subjectsRestored: Int,
+    val sessionsRestored: Int,
+    val goalsRestored: Int,
+    val settingsRestored: Boolean,
+    val clockPhotoRestored: Boolean,
+    val customSoundRestored: Boolean,
+)
+
+sealed interface BackupRestoreResult {
+    data class Success(val summary: BackupRestoreSummary) : BackupRestoreResult
+    data class FailedPreserved(val message: String) : BackupRestoreResult
+    data class PartialFailureRetryable(val message: String) : BackupRestoreResult
+}
 
 class TimerRepository(
     private val database: StudyTimerDatabase,
@@ -361,6 +395,307 @@ class TimerRepository(
             appPackage = appPackage,
             appVersionName = appVersionName,
         )
+    }
+
+    /**
+     * Atomically erases study data (sessions, subjects, completion drafts, recent subject, and
+     * active timer state) under [mutex] and a single Room transaction, cancelling any pending
+     * completion alarm and bumping `generation` so a previously queued alarm broadcast can never
+     * resurrect a draft or session. Preserves user appearance, alert, base timer, and preset prefs.
+     */
+    /**
+     * Captures a point-in-time portable backup (`schemaVersion = 2`) including logical subjects,
+     * saved sessions, study goals, split Pomodoro & Countdown presets, portable settings, and
+     * bounded local custom media (clock photo & custom alert clip).
+     * Omits runtime alarm schedules, OS permission grants, active running anchors, and unsaved drafts.
+     */
+    suspend fun createPortableBackupSnapshot(
+        context: Context,
+        appPackage: String,
+        appVersionName: String,
+    ): ZamanBackupExportResult = CustomSoundStorage.soundOpMutex.withLock {
+        mutex.withLock {
+            val appContext = context.applicationContext
+            val nowWallMs = clockProvider.sample().wallClockMs
+            val (subjects, sessions) = database.withTransaction {
+                val subs = database.subjectDao().getAll().map { it.toDomain() }
+                val sess = database.studySessionDao().getAll().map { it.toDomain() }
+                subs to sess
+            }
+            val prefs = preferences.currentSnapshot()
+            val goals = preferences.currentSubjectGoals()
+            val appearance = preferences.appearanceSettingsFlow.first()
+            val alerts = preferences.currentAlertSettings()
+            val lastSubjectId = preferences.lastSelectedSubjectIdFlow.first()
+
+            val media = withContext(Dispatchers.IO) {
+                val photoBytes = if (appearance.hasCustomClockBackground) {
+                    ClockBackgroundStorage.readSavedBytes(appContext)
+                } else {
+                    null
+                }
+                val soundAsset = if (alerts.hasCustomSound) {
+                    val fName = alerts.customSoundFileName
+                    val raw = CustomSoundStorage.readSoundBytes(appContext, fName)
+                    val ext = fName?.substringAfterLast('.', "")?.lowercase().orEmpty()
+                    if (raw != null && ext in ZamanBackupCodec.ALLOWED_SOUND_EXTENSIONS) {
+                        PortableCustomSound(
+                            displayName = alerts.customSoundDisplayName ?: "Custom Sound",
+                            extension = ext,
+                            bytes = raw,
+                        )
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+                PortableBackupMedia(clockPhotoBytes = photoBytes, customSound = soundAsset)
+            }
+
+            ZamanBackupCodec.encode(
+                payload = ZamanBackupPayload(
+                    subjects = subjects,
+                    sessions = sessions,
+                    goals = goals,
+                    preferences = prefs,
+                    appearance = appearance,
+                    alerts = alerts,
+                    lastSelectedSubjectId = lastSubjectId,
+                    media = media,
+                ),
+                exportedAtWallMs = nowWallMs,
+                appPackage = appPackage,
+                appVersionName = appVersionName,
+            )
+        }
+    }
+
+    /**
+     * Deterministic REPLACE restore of a pre-validated [ValidatedZamanBackup] coordinated by
+     * [BackupRestoreExecutor]:
+     * - Pre-commit staging validates embedded media and pre-creates custom channels before touching
+     *   Room or DataStore; any failure cleans ONLY newly staged assets and preserves existing data.
+     * - If DataStore fails after Room commits, runs a compensating Room + photo rollback; if
+     *   compensation also fails on a device I/O fault, reports [BackupRestoreResult.PartialFailureRetryable]
+     *   so the user can retry the same validated file without duplicates.
+     * - Post-commit cleanup runs best-effort ONLY on superseded obsolete assets and NEVER deletes
+     *   newly committed sound, channel, or photo assets referenced by saved preferences.
+     */
+    suspend fun restorePortableBackup(
+        context: Context,
+        backup: ValidatedZamanBackup,
+    ): BackupRestoreResult = CustomSoundStorage.soundOpMutex.withLock {
+        mutex.withLock {
+            val appContext = context.applicationContext
+            val previousAlerts = preferences.currentAlertSettings()
+            val previousSoundFile = previousAlerts.customSoundFileName
+            val previousSoundRevision = previousAlerts.customSoundRevision
+
+            var snapshotActiveTimer: ActiveTimerStateEntity? = null
+            var snapshotSubjects: List<SubjectEntity> = emptyList()
+            var snapshotSessions: List<StudySessionEntity> = emptyList()
+            var snapshotDrafts: List<CompletionDraftEntity> = emptyList()
+            var previousPhotoBackup: File? = null
+
+            var stagedPhoto: File? = null
+            var stagedSound: CustomSoundImportResult.Success? = null
+            var preCreatedSoundRevision: Long? = null
+            var photoCommitted = false
+
+            val targetPolicy = if (backup.settings != null) {
+                com.studytimer.app.domain.model.TimerPreferencesSnapshot(
+                    baseConfig = backup.settings.baseConfig,
+                    pomodoroPresets = backup.settings.pomodoroPresets,
+                    activePomodoroPresetId = backup.settings.activePomodoroPresetId,
+                    countdownPresets = backup.settings.countdownPresets,
+                    activeCountdownPresetId = backup.settings.activeCountdownPresetId,
+                    globalAutoStartBreak = backup.settings.globalAutoStartBreak,
+                    globalAutoStartNextFocus = backup.settings.globalAutoStartNextFocus,
+                ).savedPolicy
+            } else {
+                preferences.currentSnapshot().savedPolicy
+            }
+
+            val restoredLastSubjectId = if (backup.settings != null) {
+                backup.settings.lastSelectedSubjectId
+            } else {
+                val prevLast = preferences.lastSelectedSubjectIdFlow.first()
+                prevLast?.takeIf { id -> backup.subjects.any { it.id == id } }
+            }
+
+            val steps = object : BackupRestoreSteps {
+                override suspend fun snapshotCurrentState() {
+                    database.withTransaction {
+                        snapshotActiveTimer = database.activeTimerDao().get()
+                        snapshotSubjects = database.subjectDao().getAll()
+                        snapshotSessions = database.studySessionDao().getAll()
+                        snapshotDrafts = database.completionDraftDao().observeAll().first()
+                    }
+                    if (backup.settings != null) {
+                        previousPhotoBackup = withContext(Dispatchers.IO) {
+                            ClockBackgroundStorage.backupCurrentPhoto(appContext)
+                        }
+                    }
+                }
+
+                override suspend fun stageAndVerifyMedia() {
+                    if (backup.settings == null) return
+                    val photoBytes = backup.media.clockPhotoBytes
+                    if (photoBytes != null) {
+                        stagedPhoto = ClockBackgroundStorage.stageFromBytes(appContext, photoBytes)
+                            ?: throw IllegalArgumentException("Backup clock photo is corrupted or unsupported.")
+                    }
+                    val soundAsset = backup.media.customSound
+                    if (soundAsset != null) {
+                        val nextRev = previousSoundRevision + 1L
+                        when (
+                            val res = CustomSoundStorage.stageImportFromBytes(
+                                context = appContext,
+                                displayName = soundAsset.displayName,
+                                extension = soundAsset.extension,
+                                bytes = soundAsset.bytes,
+                                nextRevision = nextRev,
+                            )
+                        ) {
+                            is CustomSoundImportResult.Success -> {
+                                stagedSound = res
+                                val proposedAlerts = AlertSettings(
+                                    completionSound = backup.settings.alerts.completionSound,
+                                    vibrationEnabled = backup.settings.alerts.vibrationEnabled,
+                                    customSoundFileName = res.fileName,
+                                    customSoundDisplayName = res.displayName,
+                                    customSoundRevision = res.revision,
+                                )
+                                notifier.ensureChannels(proposedAlerts)
+                                preCreatedSoundRevision = res.revision
+                            }
+                            is CustomSoundImportResult.Error -> {
+                                throw IllegalArgumentException("Backup custom sound is invalid: ${res.message}")
+                            }
+                        }
+                    }
+                }
+
+                override suspend fun commitRoom() {
+                    database.withTransaction {
+                        val current = database.activeTimerDao().get()?.toDomain()
+                            ?: ActiveTimerState.initial(policy = targetPolicy)
+                        val resetState = ActiveTimerState.initial(mode = current.mode, policy = targetPolicy).copy(
+                            generation = current.generation + 1L,
+                        )
+                        database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(resetState))
+                        database.completionDraftDao().deleteAll()
+                        database.studySessionDao().deleteAll()
+                        database.subjectDao().deleteAll()
+
+                        backup.subjects.forEach { subject ->
+                            database.subjectDao().insert(SubjectEntity.fromDomain(subject))
+                        }
+                        backup.sessions.forEach { session ->
+                            database.studySessionDao().insertIgnore(StudySessionEntity.fromDomain(session))
+                        }
+                    }
+                    alarmScheduler.cancel()
+                }
+
+                override suspend fun swapStagedPhoto() {
+                    if (backup.settings == null) return
+                    photoCommitted = withContext(Dispatchers.IO) {
+                        val photo = stagedPhoto
+                        if (photo != null) {
+                            val ok = ClockBackgroundStorage.commitStagedPhoto(appContext, photo)
+                            stagedPhoto = null
+                            ok
+                        } else {
+                            ClockBackgroundStorage.clear(appContext)
+                            false
+                        }
+                    }
+                }
+
+                override suspend fun commitDataStore() {
+                    preferences.restorePortableBackupSettings(
+                        goals = backup.goals,
+                        settings = backup.settings,
+                        lastSelectedSubjectId = restoredLastSubjectId,
+                        restoredClockPhotoAvailable = if (backup.settings != null) photoCommitted else null,
+                        restoredCustomSoundFileName = stagedSound?.fileName,
+                        restoredCustomSoundDisplayName = stagedSound?.displayName,
+                        restoredCustomSoundRevision = stagedSound?.revision,
+                    )
+                }
+
+                override suspend fun compensateRoomAndPhoto() {
+                    database.withTransaction {
+                        database.completionDraftDao().deleteAll()
+                        database.studySessionDao().deleteAll()
+                        database.subjectDao().deleteAll()
+                        snapshotSubjects.forEach { database.subjectDao().insert(it) }
+                        snapshotSessions.forEach { database.studySessionDao().insertIgnore(it) }
+                        snapshotDrafts.forEach { database.completionDraftDao().insertIgnore(it) }
+                        snapshotActiveTimer?.let { database.activeTimerDao().upsert(it) }
+                    }
+                    if (backup.settings != null) {
+                        withContext(Dispatchers.IO) {
+                            ClockBackgroundStorage.restorePhotoBackup(appContext, previousPhotoBackup)
+                        }
+                    }
+                }
+
+                override suspend fun cleanupNewlyStagedAssets() {
+                    ClockBackgroundStorage.discardStagedPhoto(stagedPhoto)
+                    stagedPhoto = null
+                    stagedSound?.let { s ->
+                        withContext(Dispatchers.IO) {
+                            CustomSoundStorage.deleteSoundFile(appContext, s.fileName)
+                        }
+                        stagedSound = null
+                    }
+                    preCreatedSoundRevision?.let { rev ->
+                        runCatching { notifier.deleteObsoleteCustomChannels(rev) }
+                        preCreatedSoundRevision = null
+                    }
+                }
+
+                override suspend fun cleanupPreviousPhotoBackup() {
+                    withContext(Dispatchers.IO) {
+                        ClockBackgroundStorage.deletePhotoBackup(previousPhotoBackup)
+                    }
+                    previousPhotoBackup = null
+                }
+
+                override suspend fun cleanupObsoletePreviousAssetsAndSyncChannels() {
+                    if (backup.settings == null) return
+                    val finalAlerts = preferences.currentAlertSettings()
+                    notifier.ensureChannels(finalAlerts)
+                    if (!previousSoundFile.isNullOrBlank() && previousSoundFile != stagedSound?.fileName) {
+                        withContext(Dispatchers.IO) {
+                            CustomSoundStorage.deleteSoundFile(appContext, previousSoundFile)
+                        }
+                    }
+                    if (previousSoundRevision > 0L && previousSoundRevision != stagedSound?.revision) {
+                        notifier.deleteObsoleteCustomChannels(previousSoundRevision)
+                    }
+                }
+            }
+
+            when (val outcome = BackupRestoreExecutor.execute(steps)) {
+                BackupRestoreOutcome.Success -> BackupRestoreResult.Success(
+                    BackupRestoreSummary(
+                        schemaVersion = backup.schemaVersion,
+                        subjectsRestored = backup.subjects.size,
+                        sessionsRestored = backup.sessions.size,
+                        goalsRestored = backup.goals.size,
+                        settingsRestored = backup.settings != null,
+                        clockPhotoRestored = photoCommitted,
+                        customSoundRestored = stagedSound != null,
+                    )
+                )
+                is BackupRestoreOutcome.FailedPreserved -> BackupRestoreResult.FailedPreserved(outcome.message)
+                is BackupRestoreOutcome.PartialFailureRetryable -> BackupRestoreResult.PartialFailureRetryable(outcome.message)
+            }
+        }
     }
 
     /**

@@ -83,7 +83,7 @@ ADB="$HOME/Android/Sdk/platform-tools/adb"
    "$ADB" devices -l
    "$ADB" -d install -r app/build/outputs/apk/debug/app-debug.apk
    ```
-4. **Preserving local study data across updates**: Always install future updates built with the **same signing key** (for example, the same local debug keystore with `adb -d install -r`). Installing an APK signed with a different key requires uninstalling first, which permanently wipes private Room/DataStore study data. Exporting via **Settings > Data & privacy > Export JSON** saves a readable archive of your subjects and saved sessions, but it cannot restore app data after an uninstall because in-app JSON import is not available.
+4. **Preserving local study data across updates**: Always install future updates built with the **same signing key** (for example, the same local debug keystore with `adb -d install -r`). Before switching signing keys, changing phones, or uninstalling, save a portable backup via **Settings > Backup & Data > Save Backup** (`zaman-backup-YYYY-MM-DD.json`, `schemaVersion = 2`) and restore it on the target install via **Settings > Backup & Data > Restore Backup** (validates the file up front, previews counts, and replaces local data cleanly on confirmation).
 
 ## Documentation & Owner Learning Exercise
 

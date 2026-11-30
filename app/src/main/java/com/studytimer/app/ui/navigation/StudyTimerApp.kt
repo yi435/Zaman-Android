@@ -38,7 +38,6 @@ import com.studytimer.app.ui.history.HistoryViewModel
 import com.studytimer.app.ui.history.SessionHistoryScreen
 import com.studytimer.app.ui.history.StatsOverviewScreen
 import com.studytimer.app.ui.history.SubjectsScreen
-import com.studytimer.app.ui.settings.DataPrivacyScreen
 import com.studytimer.app.ui.settings.SettingsScreen
 import com.studytimer.app.ui.settings.SettingsViewModel
 import com.studytimer.app.ui.theme.StudyColors
@@ -263,18 +262,13 @@ fun StudyTimerApp(
                     onSetCompletionVibration = settingsViewModel::setCompletionVibration,
                     onImportCustomSound = settingsViewModel::importCustomSound,
                     onRemoveCustomSound = settingsViewModel::removeCustomSound,
-                    onOpenSubjects = { navController.navigate(ROUTE_SUBJECTS) },
-                    onOpenDataPrivacy = { navController.navigate(ROUTE_DATA_PRIVACY) },
-                )
-            }
-
-            composable(ROUTE_DATA_PRIVACY) {
-                DataPrivacyScreen(
-                    uiState = settingsUiState,
-                    onBack = { navController.popBackStack() },
-                    onSuggestedExportFileName = settingsViewModel::suggestedExportFileName,
-                    onExportToUri = settingsViewModel::exportStudyDataToUri,
-                    onExportCancelled = settingsViewModel::onExportCancelled,
+                    onSuggestedBackupFileName = settingsViewModel::suggestedBackupFileName,
+                    onSaveBackupToUri = settingsViewModel::savePortableBackupToUri,
+                    onBackupSaveCancelled = settingsViewModel::onBackupSaveCancelled,
+                    onInspectBackupForRestore = settingsViewModel::inspectBackupForRestore,
+                    onBackupPickerCancelled = settingsViewModel::onBackupPickerCancelled,
+                    onConfirmPendingRestore = settingsViewModel::confirmPendingRestore,
+                    onCancelPendingRestore = settingsViewModel::cancelPendingRestore,
                     onEraseAllStudyData = settingsViewModel::eraseAllStudyData,
                 )
             }

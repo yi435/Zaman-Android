@@ -10,7 +10,7 @@ Zaman (`com.studytimer.app`) is a **100% offline, local-only** Android applicati
   - `android.permission.SCHEDULE_EXACT_ALARM` — optional special access on Android 12+ for exact background timer completion alarms (falls back cleanly to inexact alarms if denied).
   - `android.permission.RECEIVE_BOOT_COMPLETED` — reconciles and reschedules an active timer after device reboot.
   - `android.permission.POST_NOTIFICATIONS` — optional runtime permission on Android 13+ for completion alerts, requested only from Settings.
-  - No external storage permissions (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_AUDIO`) are declared; JSON export uses SAF `CreateDocument`, and optional clock background photo and custom alert sound imports use SAF `OpenDocument`.
+  - No external storage permissions (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_AUDIO`) are declared; portable backup export uses SAF `CreateDocument`, and backup restore, optional clock background photo, and custom alert sound imports use SAF `OpenDocument`.
 
 ## 2. Automatic Backup & Device Transfer Exclusion
 
@@ -44,19 +44,25 @@ All app data stays inside Android's private app sandbox (`/data/data/com.studyti
 5. **Ephemeral UI state (not persisted to disk)**:
    - One-off Study Block Planner results live in `CompanionViewModel` memory only and are discarded on process death or when cleared.
 
-## 4. User-Directed Export Scope & Destination
+## 4. User-Directed Portable Backup & Restore (`schemaVersion = 2`)
 
-- **Settings > Data & privacy > Export JSON** opens Android's Storage Access Framework (`ActivityResultContracts.CreateDocument`, MIME type `application/json`, default filename `studytimer-export-YYYY-MM-DD.json`).
-- **Destination control**: Writes UTF-8 JSON strictly to the document URI you choose. Zero hidden temporary files or background copies are created.
-- **Included in export (`schemaVersion = 1`)**: Export metadata (`schemaVersion`, `appPackage`, `appVersionName`, `exportedAtWallMs`, `exportedAtIsoUtc`, `subjectCount`, `sessionCount`), `subjects`, and saved `sessions` read inside a single consistent Room transaction.
-- **Not included in export**: Unsaved completion drafts, 7-day subject study goals (`subject_goals_v1`), app preferences/presets, imported clock photo (`clock_background.jpg`), imported custom alert sounds (`files/custom_sounds/`), and ephemeral planner state.
-- **Import limitation**: Export is a readable, versioned archive for backup and inspection; **in-app JSON import is not included in this prototype**.
-- Once exported outside the app sandbox, the exported file is governed by the destination storage provider you selected.
+- **Settings > Backup & Data > Save Backup** opens Android's Storage Access Framework (`ActivityResultContracts.CreateDocument`, MIME type `application/json`, default filename `zaman-backup-YYYY-MM-DD.json`) and writes UTF-8 JSON strictly to the URI you choose.
+- **Included in portable backup (`schemaVersion = 2`)**:
+  - Metadata (`schemaVersion`, `format: "zaman-backup"`, `appPackage`, `appVersionName`, `exportedAtWallMs`, `exportedAtIsoUtc`, counts).
+  - Logical `subjects` and saved `sessions` (stable IDs, exact millisecond `startedAtWallMs`/`endedAtWallMs`/`durationMs`, mode, status, subject linkage, topic, notes, manual flag) read inside a single consistent Room transaction.
+  - Study goals (`goals`: both legacy `v1` 7-day rows and `v2` flexible-duration rows).
+  - Portable `settings`: base timer durations, global auto-start switches, independent Pomodoro & Countdown presets and active selections, last selected subject, appearance (theme, accent, keep-screen-on, clock font & background), and alert preferences (sound & vibration).
+  - Optional bounded custom `media`: embedded base64 clock background photo (`<= 4 MB` JPEG) and custom alert audio clip (`<= 10 MB`, supported audio extensions only).
+- **Explicitly NOT exported**: OS notification/exact-alarm permission grants, `AlarmManager` schedules, active running/paused timer anchors, temporary one-session overrides, unsaved completion drafts, and ephemeral planner state.
+- **Settings > Backup & Data > Restore Backup** (`ActivityResultContracts.OpenDocument`):
+  - Enforces a 20 MB bounded read ceiling and runs full JSON, schema, referential-integrity, bounds, and media validation **before** showing the confirmation dialog or changing any app state. Corrupt, oversized, or cancelled files leave existing data 100% unchanged.
+  - **Deterministic Replace policy & multi-store failure safety**: Confirmed restore snapshots current Room data and any existing clock photo, stages and verifies embedded photo/audio media and the replacement custom notification channel **before** any store write, commits Room (`generation + 1`, alarm cancelled) and DataStore preferences, and only runs best-effort cleanup on obsolete previous files/channels **after** both stores commit (never deleting newly committed assets). If DataStore fails after Room commits, Zaman runs a compensating Room + photo rollback; if a device storage fault also interrupts rollback or mid-write, Zaman reports the partial apply accurately and allows retrying the same validated backup file cleanly without creating duplicates. Legacy `schemaVersion = 1` archives restore subjects and sessions while preserving current settings and custom media.
+- Once saved outside the app sandbox, a backup file is governed by the destination storage provider you selected.
 
 ## 5. Deletion Semantics (Individual & Bulk)
 
 - **Individual deletion**: Sessions can be deleted from History; drafts can be discarded individually from the Drafts inbox; 7-day study goals can be deleted from Stats; subjects can be deleted from Subjects (retaining linked sessions with `subjectId = NULL` and removing any 7-day goals for that deleted subject); imported clock photos can be deleted via **Remove Photo** inside Full Screen > Background.
-- **Bulk erase (`Settings > Data & privacy > Erase Study Data`)**:
+- **Bulk erase (`Settings > Backup & Data > Erase Study Data`)**:
   - Requires explicit confirmation and runs inside a serialized Room transaction coordinated with `TimerRepository`.
   - **Deletes**: All rows in `study_sessions`, `subjects`, and `completion_drafts`; all 7-day study goals (`subject_goals_v1`); `last_selected_subject_id`; any active `one_session_override_v1`; and resets `active_timer_state` to `IDLE` with incremented `generation` and cancelled `AlarmManager` alarms so queued broadcasts cannot resurrect data.
   - **Preserves**: Theme, accent, clock font/background/photo, keep-screen-on, alert sound/vibration preferences, base timer settings, and saved timer presets.

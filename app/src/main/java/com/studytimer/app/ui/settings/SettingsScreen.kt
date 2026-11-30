@@ -33,12 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,7 +44,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -145,8 +140,14 @@ fun SettingsScreen(
     onSetCompletionVibration: (Boolean) -> Unit,
     onImportCustomSound: (Context, Uri, (String) -> Unit) -> Unit,
     onRemoveCustomSound: (Context) -> Unit,
-    onOpenSubjects: () -> Unit,
-    onOpenDataPrivacy: () -> Unit,
+    onSuggestedBackupFileName: () -> String,
+    onSaveBackupToUri: (Context, Uri) -> Unit,
+    onBackupSaveCancelled: () -> Unit,
+    onInspectBackupForRestore: (Context, Uri) -> Unit,
+    onBackupPickerCancelled: () -> Unit,
+    onConfirmPendingRestore: (Context) -> Unit,
+    onCancelPendingRestore: () -> Unit,
+    onEraseAllStudyData: () -> Unit,
 ) {
     val context = LocalContext.current
     val previewPlayer = remember(context) { AlertSoundPreviewPlayer(context) }
@@ -178,6 +179,28 @@ fun SettingsScreen(
             }
         }
     }
+
+    val saveBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            onSaveBackupToUri(context, uri)
+        } else {
+            onBackupSaveCancelled()
+        }
+    }
+
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onInspectBackupForRestore(context, uri)
+        } else {
+            onBackupPickerCancelled()
+        }
+    }
+
+    var showEraseAllDialog by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAvailability = evaluateNotificationAvailability(context)
@@ -628,83 +651,7 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Direct Subjects shortcut + Quiet Data & privacy drill-in
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = StudyColors.Surface,
-            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column {
-                SettingsDrillInRow(
-                    icon = Icons.Rounded.Bookmark,
-                    title = "Subjects",
-                    subtitle = "Create, rename, or remove study subjects",
-                    onClick = onOpenSubjects,
-                )
-                HorizontalDivider(
-                    color = StudyColors.BorderSubtle,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                SettingsDrillInRow(
-                    icon = Icons.Rounded.Shield,
-                    title = "Data & privacy",
-                    subtitle = "Offline storage, JSON export, and erase study data",
-                    onClick = onOpenDataPrivacy,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun DataPrivacyScreen(
-    uiState: SettingsUiState,
-    onBack: () -> Unit,
-    onSuggestedExportFileName: () -> String,
-    onExportToUri: (android.content.ContentResolver, Uri) -> Unit,
-    onExportCancelled: () -> Unit,
-    onEraseAllStudyData: () -> Unit,
-) {
-    val context = LocalContext.current
-    val exportDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) {
-            onExportToUri(context.contentResolver, uri)
-        } else {
-            onExportCancelled()
-        }
-    }
-    var showEraseAllDialog by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(StudyColors.Canvas)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to Settings",
-                    tint = StudyColors.TextPrimary,
-                )
-            }
-            Text(
-                text = "Data & privacy",
-                style = MaterialTheme.typography.headlineSmall,
-                color = StudyColors.TextPrimary,
-            )
-        }
-
+        // 5. Direct Portable Backup, Restore & Erase controls
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -713,15 +660,15 @@ fun DataPrivacyScreen(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Local-only storage",
+                    text = "Backup & Data",
                     style = MaterialTheme.typography.titleMedium,
                     color = StudyColors.TextPrimary,
                 )
                 Text(
-                    text = "All sessions, subjects, goals, and custom media stay on this device with no internet permission and Android Auto Backup disabled. Export writes a UTF-8 JSON archive (schema v1: subjects and saved sessions) only to the location you choose.",
+                    text = "Offline-only storage (no cloud or internet permission). Portable JSON backups include subjects, saved sessions, study goals, presets, settings, and supported custom media.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = StudyColors.TextSecondary,
                 )
@@ -731,83 +678,143 @@ fun DataPrivacyScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     FilledTonalButton(
-                        onClick = { exportDocumentLauncher.launch(onSuggestedExportFileName()) },
+                        onClick = { saveBackupLauncher.launch(onSuggestedBackupFileName()) },
                         enabled = !uiState.isDataOperationRunning,
-                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = StudyColors.FocusAccentDim,
+                            contentColor = StudyColors.TextPrimary,
+                        ),
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text(if (uiState.isDataOperationRunning) "Working…" else "Export JSON")
+                        Text("Save Backup", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
-                        onClick = { showEraseAllDialog = true },
+                        onClick = {
+                            openBackupLauncher.launch(
+                                arrayOf("application/json", "text/plain", "*/*")
+                            )
+                        },
                         enabled = !uiState.isDataOperationRunning,
-                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, StudyColors.DangerAccent.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Text("Erase Study Data", color = StudyColors.DangerAccent)
+                        Text(
+                            "Restore Backup",
+                            color = StudyColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
+                }
+
+                OutlinedButton(
+                    onClick = { showEraseAllDialog = true },
+                    enabled = !uiState.isDataOperationRunning,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StudyColors.DangerAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Erase Study Data", color = StudyColors.DangerAccent)
                 }
 
                 when (val status = uiState.dataOperationStatus) {
                     DataOperationStatus.Idle -> Unit
-                    is DataOperationStatus.Success -> {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = StudyColors.BreakAccentDim,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = status.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StudyColors.TextPrimary,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-                    is DataOperationStatus.Info -> {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = StudyColors.SurfaceElevated,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = status.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StudyColors.TextSecondary,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-                    is DataOperationStatus.Error -> {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = StudyColors.DangerAccent.copy(alpha = 0.16f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = status.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StudyColors.DangerAccent,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
+                    is DataOperationStatus.Success -> Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.BreakAccent,
+                    )
+                    is DataOperationStatus.Info -> Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextSecondary,
+                    )
+                    is DataOperationStatus.Error -> Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.DangerAccent,
+                    )
                 }
             }
         }
     }
 
+    val pendingBackup = uiState.pendingBackupRestore
+    if (pendingBackup != null) {
+        val scopeNote = if (pendingBackup.settings != null) {
+            "This replaces your current subjects, saved sessions, study goals, presets, settings, and custom media with this backup (schema v${pendingBackup.schemaVersion}). Any active timer will reset to Idle."
+        } else {
+            "This legacy schema v1 archive replaces your current subjects, saved sessions, and study goals while keeping your current settings and custom media. Any active timer will reset to Idle."
+        }
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isDataOperationRunning) onCancelPendingRestore()
+            },
+            containerColor = StudyColors.SurfaceElevated,
+            title = {
+                Text(
+                    "Restore backup?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = StudyColors.TextPrimary,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Validated contents: ${pendingBackup.summaryLine}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextPrimary,
+                    )
+                    Text(
+                        text = scopeNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.TextSecondary,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirmPendingRestore(context) },
+                    enabled = !uiState.isDataOperationRunning,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.FocusAccent,
+                        contentColor = StudyColors.Canvas,
+                    ),
+                ) {
+                    Text("Restore", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onCancelPendingRestore,
+                    enabled = !uiState.isDataOperationRunning,
+                ) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
+            },
+        )
+    }
+
     if (showEraseAllDialog) {
         AlertDialog(
-            onDismissRequest = { if (!uiState.isDataOperationRunning) showEraseAllDialog = false },
-            containerColor = StudyColors.Surface,
-            titleContentColor = StudyColors.TextPrimary,
-            textContentColor = StudyColors.TextSecondary,
-            title = { Text("Erase all local study data?") },
+            onDismissRequest = {
+                if (!uiState.isDataOperationRunning) showEraseAllDialog = false
+            },
+            containerColor = StudyColors.SurfaceElevated,
+            title = {
+                Text(
+                    "Erase all study data?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = StudyColors.TextPrimary,
+                )
+            },
             text = {
                 Text(
-                    "This permanently deletes all saved study sessions, subjects, 7-day study goals, pending completion drafts, your recent subject selection, any temporary one-session override, and resets the active timer (cancelling any scheduled alarm).\n\nTheme, accent, alert sound, base timer defaults, and saved presets are preserved. Consider exporting JSON first."
+                    "This permanently deletes all saved study sessions, pending drafts, subjects, and study goals, and resets any running timer. Your timer defaults, presets, theme, and alert preferences will be kept.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
                 )
             },
             confirmButton = {
@@ -819,7 +826,7 @@ fun DataPrivacyScreen(
                     enabled = !uiState.isDataOperationRunning,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = StudyColors.DangerAccent,
-                        contentColor = StudyColors.OnDangerAccent,
+                        contentColor = StudyColors.TextPrimary,
                     ),
                 ) {
                     Text("Erase Data", fontWeight = FontWeight.Bold)
@@ -834,58 +841,6 @@ fun DataPrivacyScreen(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun SettingsDrillInRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        color = StudyColors.Surface,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = StudyColors.FocusAccent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = StudyColors.TextPrimary,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextSecondary,
-                    )
-                }
-            }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = StudyColors.TextMuted,
-            )
-        }
     }
 }
 

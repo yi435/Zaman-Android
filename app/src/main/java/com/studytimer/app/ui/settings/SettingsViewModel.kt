@@ -1,6 +1,5 @@
 package com.studytimer.app.ui.settings
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -9,8 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.studytimer.app.BuildConfig
 import com.studytimer.app.data.os.CustomSoundImportResult
 import com.studytimer.app.data.os.CustomSoundStorage
+import com.studytimer.app.data.repository.BackupRestoreResult
 import com.studytimer.app.data.repository.TimerRepository
-import com.studytimer.app.domain.export.StudyDataExporter
+import com.studytimer.app.domain.export.BackupParseResult
+import com.studytimer.app.domain.export.ValidatedZamanBackup
+import com.studytimer.app.domain.export.ZamanBackupCodec
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.AppearanceSettings
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.ZoneId
 
@@ -45,6 +48,7 @@ data class SettingsUiState(
     val soundImportStatus: DataOperationStatus = DataOperationStatus.Idle,
     val isDataOperationRunning: Boolean = false,
     val dataOperationStatus: DataOperationStatus = DataOperationStatus.Idle,
+    val pendingBackupRestore: ValidatedZamanBackup? = null,
 )
 
 class SettingsViewModel(
@@ -53,21 +57,24 @@ class SettingsViewModel(
 
     private val dataOperationRunningFlow = MutableStateFlow(false)
     private val dataOperationStatusFlow = MutableStateFlow<DataOperationStatus>(DataOperationStatus.Idle)
+    private val pendingBackupRestoreFlow = MutableStateFlow<ValidatedZamanBackup?>(null)
     private val soundImportingFlow = MutableStateFlow(false)
     private val soundImportStatusFlow = MutableStateFlow<DataOperationStatus>(DataOperationStatus.Idle)
 
     private val opsFlow = combine(
         dataOperationRunningFlow,
         dataOperationStatusFlow,
+        pendingBackupRestoreFlow,
         soundImportingFlow,
         soundImportStatusFlow,
-    ) { dataRunning, dataStatus, soundRunning, soundStatus ->
-        OpsTuple(dataRunning, dataStatus, soundRunning, soundStatus)
+    ) { dataRunning, dataStatus, pendingRestore, soundRunning, soundStatus ->
+        OpsTuple(dataRunning, dataStatus, pendingRestore, soundRunning, soundStatus)
     }
 
     private data class OpsTuple(
         val dataRunning: Boolean,
         val dataStatus: DataOperationStatus,
+        val pendingRestore: ValidatedZamanBackup?,
         val soundRunning: Boolean,
         val soundStatus: DataOperationStatus,
     )
@@ -88,6 +95,7 @@ class SettingsViewModel(
             soundImportStatus = ops.soundStatus,
             isDataOperationRunning = ops.dataRunning,
             dataOperationStatus = ops.dataStatus,
+            pendingBackupRestore = ops.pendingRestore,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -162,13 +170,11 @@ class SettingsViewModel(
                                     previousRevision = previousRevision,
                                 )
                             } catch (commitError: Throwable) {
-                                // Roll back ONLY the newly staged clip; keep previous clip, prefs, and channel intact!
                                 withContext(Dispatchers.IO) {
                                     CustomSoundStorage.deleteSoundFile(appContext, result.fileName)
                                 }
                                 throw commitError
                             }
-                            // Delete previous file ONLY after replacement file, DataStore, and new channel all succeeded.
                             if (!previousFileName.isNullOrBlank() && previousFileName != result.fileName) {
                                 withContext(Dispatchers.IO) {
                                     CustomSoundStorage.deleteSoundFile(appContext, previousFileName)
@@ -203,7 +209,6 @@ class SettingsViewModel(
                     val current = timerRepository.currentAlertSettings()
                     val previousFileName = current.customSoundFileName
                     val previousRevision = current.customSoundRevision
-                    // Commit DataStore switch away from CUSTOM and ensure fallback channel BEFORE deleting file.
                     timerRepository.clearCustomCompletionSound(previousRevision = previousRevision)
                     if (!previousFileName.isNullOrBlank()) {
                         withContext(Dispatchers.IO) {
@@ -221,40 +226,158 @@ class SettingsViewModel(
         }
     }
 
-    fun suggestedExportFileName(): String = StudyDataExporter.defaultFileName(
+    fun suggestedBackupFileName(): String = ZamanBackupCodec.defaultFileName(
         nowWallMs = timerRepository.clockProvider.sample().wallClockMs,
         zoneId = ZoneId.systemDefault(),
     )
 
-    fun onExportCancelled() {
+    fun onBackupSaveCancelled() {
         if (dataOperationRunningFlow.value) return
-        dataOperationStatusFlow.value = DataOperationStatus.Info("Export cancelled.")
+        dataOperationStatusFlow.value = DataOperationStatus.Info("Backup save cancelled.")
     }
 
-    fun exportStudyDataToUri(contentResolver: ContentResolver, uri: Uri) {
+    fun onBackupPickerCancelled() {
         if (dataOperationRunningFlow.value) return
+        dataOperationStatusFlow.value = DataOperationStatus.Info("Restore cancelled. Existing data unchanged.")
+    }
+
+    fun savePortableBackupToUri(context: Context, uri: Uri) {
+        if (dataOperationRunningFlow.value) return
+        val appContext = context.applicationContext
         dataOperationRunningFlow.value = true
         dataOperationStatusFlow.value = DataOperationStatus.Idle
         viewModelScope.launch {
             try {
-                val snapshot = timerRepository.createExportSnapshot(
+                val snapshot = timerRepository.createPortableBackupSnapshot(
+                    context = appContext,
                     appPackage = BuildConfig.APPLICATION_ID,
                     appVersionName = BuildConfig.VERSION_NAME,
                 )
                 withContext(Dispatchers.IO) {
-                    val stream = contentResolver.openOutputStream(uri, "wt")
+                    val stream = appContext.contentResolver.openOutputStream(uri, "wt")
                         ?: throw IOException("Destination could not be opened for writing.")
                     stream.use { out ->
                         out.write(snapshot.jsonContent.toByteArray(Charsets.UTF_8))
                         out.flush()
                     }
                 }
+                val extras = buildList {
+                    if (snapshot.goalCount > 0) add("${snapshot.goalCount} goal(s)")
+                    val presetTotal = snapshot.pomodoroPresetCount + snapshot.countdownPresetCount
+                    if (presetTotal > 0) add("$presetTotal preset(s)")
+                    if (snapshot.includesClockPhoto) add("clock photo")
+                    if (snapshot.includesCustomSound) add("custom sound")
+                }.joinToString(", ")
+                val suffix = if (extras.isNotEmpty()) ", $extras" else ""
                 dataOperationStatusFlow.value = DataOperationStatus.Success(
-                    "Exported ${snapshot.sessionCount} session(s) and ${snapshot.subjectCount} subject(s) (schema v${snapshot.schemaVersion})."
+                    "Saved backup (v${snapshot.schemaVersion}): ${snapshot.subjectCount} subject(s), ${snapshot.sessionCount} session(s)$suffix."
                 )
             } catch (t: Throwable) {
-                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to write export file."
-                dataOperationStatusFlow.value = DataOperationStatus.Error("Export failed: $reason")
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to write backup file."
+                dataOperationStatusFlow.value = DataOperationStatus.Error("Backup failed: $reason")
+            } finally {
+                dataOperationRunningFlow.value = false
+            }
+        }
+    }
+
+    /**
+     * Reads and validates the user-selected backup file with a strict byte ceiling BEFORE any state
+     * change. Only valid backups open the explicit confirmation dialog; corrupt/oversized files are
+     * rejected cleanly with existing app data untouched.
+     */
+    fun inspectBackupForRestore(context: Context, uri: Uri) {
+        if (dataOperationRunningFlow.value) return
+        val appContext = context.applicationContext
+        dataOperationRunningFlow.value = true
+        dataOperationStatusFlow.value = DataOperationStatus.Idle
+        pendingBackupRestoreFlow.value = null
+        viewModelScope.launch {
+            try {
+                val rawJson = withContext(Dispatchers.IO) {
+                    val input = appContext.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Could not open the selected backup file.")
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    input.use { stream ->
+                        while (true) {
+                            val read = stream.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > ZamanBackupCodec.MAX_BACKUP_BYTES) {
+                                throw IOException("Backup file exceeds the 20 MB safety limit.")
+                            }
+                            out.write(buf, 0, read)
+                        }
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }
+                when (val result = ZamanBackupCodec.parseAndValidate(rawJson)) {
+                    is BackupParseResult.Valid -> {
+                        pendingBackupRestoreFlow.value = result.backup
+                    }
+                    is BackupParseResult.Invalid -> {
+                        dataOperationStatusFlow.value = DataOperationStatus.Error(
+                            "Invalid backup: ${result.message} Existing data unchanged."
+                        )
+                    }
+                }
+            } catch (t: Throwable) {
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to read backup file."
+                dataOperationStatusFlow.value = DataOperationStatus.Error(
+                    "Restore cancelled: $reason Existing data unchanged."
+                )
+            } finally {
+                dataOperationRunningFlow.value = false
+            }
+        }
+    }
+
+    fun cancelPendingRestore() {
+        pendingBackupRestoreFlow.value = null
+        dataOperationStatusFlow.value = DataOperationStatus.Info("Restore cancelled. Existing data unchanged.")
+    }
+
+    fun confirmPendingRestore(context: Context) {
+        if (dataOperationRunningFlow.value) return
+        val backup = pendingBackupRestoreFlow.value ?: return
+        val appContext = context.applicationContext
+        dataOperationRunningFlow.value = true
+        dataOperationStatusFlow.value = DataOperationStatus.Idle
+        pendingBackupRestoreFlow.value = null
+        viewModelScope.launch {
+            try {
+                when (val result = timerRepository.restorePortableBackup(appContext, backup)) {
+                    is BackupRestoreResult.Success -> {
+                        val summary = result.summary
+                        val extras = buildList {
+                            if (summary.goalsRestored > 0) add("${summary.goalsRestored} goal(s)")
+                            if (summary.settingsRestored) add("settings")
+                            if (summary.clockPhotoRestored) add("clock photo")
+                            if (summary.customSoundRestored) add("custom sound")
+                        }.joinToString(", ")
+                        val suffix = if (extras.isNotEmpty()) ", $extras" else ""
+                        dataOperationStatusFlow.value = DataOperationStatus.Success(
+                            "Restored backup (v${summary.schemaVersion}): ${summary.subjectsRestored} subject(s), ${summary.sessionsRestored} session(s)$suffix."
+                        )
+                    }
+                    is BackupRestoreResult.FailedPreserved -> {
+                        dataOperationStatusFlow.value = DataOperationStatus.Error(
+                            "Restore failed before commit: ${result.message} Existing data preserved."
+                        )
+                    }
+                    is BackupRestoreResult.PartialFailureRetryable -> {
+                        // Keep the validated backup staged in memory so the user can retry immediately without duplicates.
+                        pendingBackupRestoreFlow.value = backup
+                        dataOperationStatusFlow.value = DataOperationStatus.Error(result.message)
+                    }
+                }
+            } catch (t: Throwable) {
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to restore backup."
+                dataOperationStatusFlow.value = DataOperationStatus.Error(
+                    "Restore interrupted: $reason Re-select the backup file to retry cleanly without duplicates."
+                )
             } finally {
                 dataOperationRunningFlow.value = false
             }

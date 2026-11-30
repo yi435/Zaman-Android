@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.studytimer.app.domain.model.AccentPalette
+import com.studytimer.app.domain.export.PortableBackupSettings
 import com.studytimer.app.domain.goals.GoalDurationUnit
 import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.SubjectStudyGoalCodec
@@ -568,6 +569,119 @@ class UserPreferencesRepository(
     suspend fun clearSubjectGoals() {
         dataStore.edit { prefs ->
             prefs.remove(KEY_SUBJECT_GOALS)
+        }
+    }
+
+
+    suspend fun restorePortableBackupSettings(
+        goals: List<SubjectStudyGoal>,
+        settings: PortableBackupSettings?,
+        lastSelectedSubjectId: String?,
+        restoredClockPhotoAvailable: Boolean?,
+        restoredCustomSoundFileName: String?,
+        restoredCustomSoundDisplayName: String?,
+        restoredCustomSoundRevision: Long?,
+    ) {
+        dataStore.edit { prefs ->
+            // Clear transient one-session override on restore
+            prefs.remove(KEY_ONE_SESSION_OVERRIDE)
+
+            // Replace study goals cleanly
+            if (goals.isEmpty()) {
+                prefs.remove(KEY_SUBJECT_GOALS)
+            } else {
+                prefs[KEY_SUBJECT_GOALS] = SubjectStudyGoalCodec.encode(goals)
+            }
+
+            // Update last selected subject reference
+            if (lastSelectedSubjectId.isNullOrBlank()) {
+                prefs.remove(KEY_LAST_SELECTED_SUBJECT_ID)
+            } else {
+                prefs[KEY_LAST_SELECTED_SUBJECT_ID] = lastSelectedSubjectId
+            }
+
+            // Apply full portable settings when present (schema v2)
+            if (settings != null) {
+                val base = settings.baseConfig
+                prefs[KEY_FOCUS_MINUTES] = base.focusMinutes
+                prefs[KEY_SHORT_BREAK_MINUTES] = base.shortBreakMinutes
+                prefs[KEY_LONG_BREAK_MINUTES] = base.longBreakMinutes
+                prefs[KEY_LONG_BREAK_INTERVAL] = base.longBreakInterval
+                prefs[KEY_CUSTOM_COUNTDOWN_MINUTES] = base.customCountdownMinutes
+                prefs[KEY_AUTO_START_BREAK] = settings.globalAutoStartBreak ?: false
+                prefs[KEY_AUTO_START_NEXT_FOCUS] = settings.globalAutoStartNextFocus ?: false
+
+                if (settings.globalAutoStartBreak != null) {
+                    prefs[KEY_GLOBAL_AUTO_START_BREAK] = settings.globalAutoStartBreak
+                } else {
+                    prefs.remove(KEY_GLOBAL_AUTO_START_BREAK)
+                }
+                if (settings.globalAutoStartNextFocus != null) {
+                    prefs[KEY_GLOBAL_AUTO_START_NEXT_FOCUS] = settings.globalAutoStartNextFocus
+                } else {
+                    prefs.remove(KEY_GLOBAL_AUTO_START_NEXT_FOCUS)
+                }
+
+                // Independent v2 Pomodoro & Countdown presets
+                prefs[KEY_PRESETS_SPLIT_MIGRATED] = true
+                prefs.remove(KEY_SAVED_PRESETS)
+                prefs.remove(KEY_ACTIVE_PRESET_ID)
+
+                if (settings.pomodoroPresets.isEmpty()) {
+                    prefs.remove(KEY_POMODORO_PRESETS)
+                } else {
+                    prefs[KEY_POMODORO_PRESETS] = PomodoroPresetCodec.encode(settings.pomodoroPresets)
+                }
+                if (settings.activePomodoroPresetId.isNullOrBlank()) {
+                    prefs.remove(KEY_ACTIVE_POMODORO_PRESET_ID)
+                } else {
+                    prefs[KEY_ACTIVE_POMODORO_PRESET_ID] = settings.activePomodoroPresetId
+                }
+
+                if (settings.countdownPresets.isEmpty()) {
+                    prefs.remove(KEY_COUNTDOWN_PRESETS)
+                } else {
+                    prefs[KEY_COUNTDOWN_PRESETS] = CountdownPresetCodec.encode(settings.countdownPresets)
+                }
+                if (settings.activeCountdownPresetId.isNullOrBlank()) {
+                    prefs.remove(KEY_ACTIVE_COUNTDOWN_PRESET_ID)
+                } else {
+                    prefs[KEY_ACTIVE_COUNTDOWN_PRESET_ID] = settings.activeCountdownPresetId
+                }
+
+                // Appearance
+                val hasPhoto = restoredClockPhotoAvailable == true
+                val bgStyle = if (settings.appearance.clockBackgroundStyle == ClockBackgroundStyle.CUSTOM_PHOTO && !hasPhoto) {
+                    ClockBackgroundStyle.WARM_INK
+                } else {
+                    settings.appearance.clockBackgroundStyle
+                }
+                prefs[KEY_THEME_MODE] = settings.appearance.themeMode.name
+                prefs[KEY_ACCENT_PALETTE] = settings.appearance.accentPalette.name
+                prefs[KEY_KEEP_SCREEN_ON] = settings.appearance.keepScreenOnWhileRunning
+                prefs[KEY_CLOCK_FONT_STYLE] = settings.appearance.clockFontStyle.name
+                prefs[KEY_CLOCK_BACKGROUND_STYLE] = bgStyle.name
+                prefs[KEY_HAS_CUSTOM_CLOCK_BACKGROUND] = hasPhoto
+                prefs[KEY_CLOCK_BACKGROUND_REVISION] = (prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L) + 1L
+
+                // Alerts
+                val hasSound = !restoredCustomSoundFileName.isNullOrBlank()
+                val soundChoice = if (settings.alerts.completionSound == CompletionSound.CUSTOM && !hasSound) {
+                    CompletionSound.SYSTEM_DEFAULT
+                } else {
+                    settings.alerts.completionSound
+                }
+                prefs[KEY_COMPLETION_SOUND] = soundChoice.name
+                prefs[KEY_COMPLETION_VIBRATION] = settings.alerts.vibrationEnabled
+                if (hasSound && restoredCustomSoundRevision != null) {
+                    prefs[KEY_CUSTOM_SOUND_FILE_NAME] = restoredCustomSoundFileName!!
+                    prefs[KEY_CUSTOM_SOUND_DISPLAY_NAME] = restoredCustomSoundDisplayName ?: "Custom Sound"
+                    prefs[KEY_CUSTOM_SOUND_REVISION] = restoredCustomSoundRevision
+                } else {
+                    prefs.remove(KEY_CUSTOM_SOUND_FILE_NAME)
+                    prefs.remove(KEY_CUSTOM_SOUND_DISPLAY_NAME)
+                }
+            }
         }
     }
 

@@ -232,4 +232,73 @@ object CustomSoundStorage {
         val extFromName = displayName.substringAfterLast('.', "").lowercase()
         return if (extFromName in ALLOWED_EXTENSIONS) extFromName else "m4a"
     }
+
+    fun readSoundBytes(context: Context, fileName: String?): ByteArray? {
+        val file = soundFile(context, fileName) ?: return null
+        val len = file.length()
+        if (len <= 0L || len > MAX_BYTES) return null
+        return runCatching { file.readBytes() }.getOrNull()
+    }
+
+    /**
+     * Stages and strictly validates raw audio bytes from a portable backup (`MediaExtractor` audio
+     * track + `MediaPlayer.prepare()` duration > 0) into `custom_alert_v{nextRevision}.{ext}`
+     * WITHOUT deleting any existing sound clip.
+     */
+    suspend fun stageImportFromBytes(
+        context: Context,
+        displayName: String,
+        extension: String,
+        bytes: ByteArray,
+        nextRevision: Long,
+    ): CustomSoundImportResult = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val ext = extension.trim().lowercase()
+        if (ext !in ALLOWED_EXTENSIONS) {
+            return@withContext CustomSoundImportResult.Error("Unsupported audio format '$ext'.")
+        }
+        if (bytes.isEmpty() || bytes.size.toLong() > MAX_BYTES) {
+            return@withContext CustomSoundImportResult.Error("Backup audio clip size is out of bounds.")
+        }
+        val cleanName = displayName.substringAfterLast('/').trim().take(MAX_DISPLAY_NAME_CHARS)
+            .ifBlank { "Custom Sound" }
+
+        val dir = soundsDir(appContext)
+        if (!dir.exists() && !dir.mkdirs()) {
+            return@withContext CustomSoundImportResult.Error("Unable to prepare local sound storage.")
+        }
+
+        val targetName = "custom_alert_v${nextRevision}.$ext"
+        val tempFile = File(dir, "$targetName.tmp")
+        val finalFile = File(dir, targetName)
+        try {
+            tempFile.outputStream().use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+            if (!hasPlayableAudioTrack(tempFile)) {
+                tempFile.delete()
+                return@withContext CustomSoundImportResult.Error("Backup sound does not contain a playable audio track.")
+            }
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+            val contentUri = contentUriFor(appContext, targetName)
+                ?: throw IOException("Could not create notification URI for restored sound.")
+            grantSystemReadPermission(appContext, contentUri)
+            CustomSoundImportResult.Success(
+                fileName = targetName,
+                displayName = cleanName,
+                revision = nextRevision,
+            )
+        } catch (t: Throwable) {
+            runCatching { tempFile.delete() }
+            runCatching { finalFile.delete() }
+            val msg = t.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Could not stage backup audio clip."
+            CustomSoundImportResult.Error(msg)
+        }
+    }
 }

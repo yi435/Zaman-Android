@@ -138,4 +138,100 @@ object ClockBackgroundStorage {
         val file = backgroundFile(context)
         if (!file.exists()) true else file.delete()
     }
+
+    fun readSavedBytes(context: Context): ByteArray? {
+        val file = backgroundFile(context)
+        if (!file.exists() || !file.isFile) return null
+        val len = file.length()
+        if (len <= 0L || len > 4L * 1024L * 1024L) return null
+        return runCatching { file.readBytes() }.getOrNull()
+    }
+
+    /**
+     * Decodes, validates, downscales (<= 1920px), and compresses raw image bytes from a backup into
+     * a temporary staging file WITHOUT touching the currently saved clock background photo.
+     */
+    suspend fun stageFromBytes(context: Context, rawBytes: ByteArray): File? = withContext(Dispatchers.IO) {
+        if (rawBytes.isEmpty() || rawBytes.size > 4 * 1024 * 1024) return@withContext null
+        val stagedFile = File(context.applicationContext.filesDir, "clock_background_restore.jpg.tmp")
+        var bitmap: Bitmap? = null
+        var scaled: Bitmap? = null
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            if (rawW <= 0 || rawH <= 0) return@withContext null
+
+            var sampleSize = 1
+            while ((rawW / sampleSize) > MAX_DIMENSION_PX || (rawH / sampleSize) > MAX_DIMENSION_PX) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts) ?: return@withContext null
+            val targetDims = computeScaledBitmapDimensions(bitmap.width, bitmap.height, MAX_DIMENSION_PX)
+            val finalBitmap = if (targetDims != null) {
+                Bitmap.createScaledBitmap(bitmap, targetDims.first, targetDims.second, true).also { scaled = it }
+            } else {
+                bitmap
+            }
+            FileOutputStream(stagedFile).use { out ->
+                if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)) {
+                    runCatching { stagedFile.delete() }
+                    return@withContext null
+                }
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
+            if (!stagedFile.exists() || stagedFile.length() <= 0L) {
+                runCatching { stagedFile.delete() }
+                return@withContext null
+            }
+            stagedFile
+        } catch (_: Throwable) {
+            runCatching { stagedFile.delete() }
+            null
+        } finally {
+            scaled?.recycle()
+            bitmap?.recycle()
+        }
+    }
+
+    fun commitStagedPhoto(context: Context, stagedFile: File): Boolean {
+        val target = backgroundFile(context)
+        return runCatching {
+            replaceAtomically(stagedFile, target)
+            target.exists() && target.length() > 0L
+        }.getOrDefault(false)
+    }
+
+    fun discardStagedPhoto(stagedFile: File?) {
+        if (stagedFile != null) runCatching { stagedFile.delete() }
+    }
+
+    fun backupCurrentPhoto(context: Context): File? {
+        val current = backgroundFile(context)
+        if (!current.exists() || current.length() <= 0L) return null
+        val backup = File(context.applicationContext.filesDir, "clock_background_prev.jpg.bak")
+        return runCatching {
+            current.copyTo(backup, overwrite = true)
+            backup.takeIf { it.exists() && it.length() > 0L }
+        }.getOrNull()
+    }
+
+    fun restorePhotoBackup(context: Context, backupFile: File?) {
+        val target = backgroundFile(context)
+        if (backupFile != null && backupFile.exists() && backupFile.length() > 0L) {
+            runCatching { replaceAtomically(backupFile, target) }
+        } else {
+            runCatching { if (target.exists()) target.delete() }
+        }
+    }
+
+    fun deletePhotoBackup(backupFile: File?) {
+        if (backupFile != null) runCatching { backupFile.delete() }
+    }
 }
