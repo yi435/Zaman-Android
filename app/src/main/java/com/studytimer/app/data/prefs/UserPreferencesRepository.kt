@@ -15,6 +15,7 @@ import com.studytimer.app.domain.export.PortableBackupSettings
 import com.studytimer.app.domain.goals.GoalDurationUnit
 import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.SubjectStudyGoalCodec
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.model.AlertSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.AppearanceSettings
@@ -119,6 +120,10 @@ class UserPreferencesRepository(
 
     val dailyStudyTargetMinutesFlow: Flow<Int?> = dataStore.data.map { prefs ->
         prefs[KEY_DAILY_STUDY_TARGET_MINUTES]?.takeIf { it > 0 }
+    }
+
+    val statsPeriodModeFlow: Flow<StatsPeriodMode> = dataStore.data.map { prefs ->
+        StatsPeriodMode.fromStored(prefs[KEY_STATS_PERIOD_MODE])
     }
 
     val alertSettingsFlow: Flow<AlertSettings> = dataStore.data.map { prefs ->
@@ -528,6 +533,15 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun currentStatsPeriodMode(): StatsPeriodMode =
+        statsPeriodModeFlow.first()
+
+    suspend fun setStatsPeriodMode(mode: StatsPeriodMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_STATS_PERIOD_MODE] = mode.name
+        }
+    }
+
     suspend fun addSubjectGoal(
         subjectId: String,
         targetDurationMinutes: Int,
@@ -704,13 +718,14 @@ class UserPreferencesRepository(
                 prefs[KEY_START_IN_FULLSCREEN] = settings.appearance.startInFullScreenEnabled
                 prefs[KEY_QUICK_PAUSE] = settings.appearance.quickPauseEnabled
 
-                // Optional daily study target
+                // Optional daily study target & stats period mode
                 val dailyTarget = settings.dailyStudyTargetMinutes
                 if (dailyTarget == null || dailyTarget <= 0) {
                     prefs.remove(KEY_DAILY_STUDY_TARGET_MINUTES)
                 } else {
                     prefs[KEY_DAILY_STUDY_TARGET_MINUTES] = dailyTarget
                 }
+                prefs[KEY_STATS_PERIOD_MODE] = settings.statsPeriodMode.name
                 prefs[KEY_CLOCK_BACKGROUND_REVISION] = (prefs[KEY_CLOCK_BACKGROUND_REVISION] ?: 0L) + 1L
 
                 // Alerts
@@ -783,5 +798,6 @@ class UserPreferencesRepository(
         // Additive seven-day subject study goals key
         private val KEY_SUBJECT_GOALS = stringPreferencesKey("subject_goals_v1")
         private val KEY_DAILY_STUDY_TARGET_MINUTES = intPreferencesKey("daily_study_target_minutes")
+        private val KEY_STATS_PERIOD_MODE = stringPreferencesKey("stats_period_mode")
     }
 }

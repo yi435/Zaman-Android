@@ -14,11 +14,31 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
+enum class StatsPeriodMode(val label: String) {
+    CALENDAR("Calendar"),
+    ROLLING("Rolling");
+
+    companion object {
+        fun fromStored(raw: String?): StatsPeriodMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CALENDAR
+    }
+}
+
 enum class StatsRange(val label: String) {
     TODAY("Today"),
     THIS_WEEK("This week"),
     THIS_MONTH("This month"),
-    ALL_TIME("All time"),
+    ALL_TIME("All time");
+
+    fun labelFor(periodMode: StatsPeriodMode): String = when (periodMode) {
+        StatsPeriodMode.CALENDAR -> label
+        StatsPeriodMode.ROLLING -> when (this) {
+            TODAY -> "Last 24 hours"
+            THIS_WEEK -> "Last 7 days"
+            THIS_MONTH -> "Last 30 days"
+            ALL_TIME -> "All time"
+        }
+    }
 }
 
 enum class ChartGranularity(val label: String) {
@@ -83,7 +103,12 @@ data class StudyStatisticsSnapshot(
     val monthlyBuckets: List<TimeBucket> = emptyList(),
     val recentWeeklyTrendBuckets: List<TimeBucket>,
     val thisWeekActualMinutes: Int,
-)
+    val periodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
+    val recentSessions: List<StudySession> = emptyList(),
+) {
+    val rangeLabel: String
+        get() = range.labelFor(periodMode)
+}
 
 /**
  * Pure Kotlin statistics engine backed by saved [StudySession] records.
@@ -104,6 +129,10 @@ object StudyStatisticsCalculator {
     const val UNASSIGNED_SUBJECT_NAME = "Unassigned"
     const val UNASSIGNED_COLOR_HEX = 0xFF6E778AL
 
+    const val ROLLING_24H_MS = 24L * 3_600_000L
+    const val ROLLING_7D_MS = 7L * ROLLING_24H_MS
+    const val ROLLING_30D_MS = 30L * ROLLING_24H_MS
+
     private const val MAX_ZERO_FILLED_ALL_TIME_DAYS = 14L
     private const val MAX_ZERO_FILLED_ALL_TIME_WEEKS = 12L
     private const val MAX_ZERO_FILLED_ALL_TIME_MONTHS = 12L
@@ -117,6 +146,8 @@ object StudyStatisticsCalculator {
         DateTimeFormatter.ofPattern("MMM d", Locale.US)
     private val MONTH_DAY_YEAR_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.US)
+    private val MONTH_DAY_SHORT_YEAR_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("MMM d ''yy", Locale.US)
     private val ACCESSIBLE_DATE_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("EEE, MMM d, uuuu", Locale.US)
     private val MONTH_SHORT_FORMAT: DateTimeFormatter =
@@ -127,6 +158,8 @@ object StudyStatisticsCalculator {
         DateTimeFormatter.ofPattern("MMMM uuuu", Locale.US)
     private val HOUR_ACCESSIBLE_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm z", Locale.US)
+    private val ROLLING_HOUR_ACCESSIBLE_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEE, MMM d HH:mm z", Locale.US)
     private val HOUR_DETAIL_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
@@ -168,7 +201,11 @@ object StudyStatisticsCalculator {
         return when (stats.range) {
             StatsRange.TODAY -> ResolvedChartSeries(
                 buckets = stats.hourlyBuckets,
-                caption = "Hourly · ${stats.rangeDateLabel}",
+                caption = if (stats.periodMode == StatsPeriodMode.ROLLING) {
+                    "Hourly · Last 24h"
+                } else {
+                    "Hourly · ${stats.rangeDateLabel}"
+                },
                 isLineChart = isLine,
             )
 
@@ -217,19 +254,46 @@ object StudyStatisticsCalculator {
         bounds: CalendarBounds,
         dailyBuckets: List<TimeBucket>,
         today: LocalDate,
+        periodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
+        nowWallMs: Long? = null,
+        zoneId: ZoneId? = null,
     ): String = when (range) {
-        StatsRange.TODAY -> (bounds.startDate ?: today).format(ACCESSIBLE_DATE_FORMAT)
+        StatsRange.TODAY -> {
+            if (periodMode == StatsPeriodMode.ROLLING && bounds.startWallMs != null && nowWallMs != null && zoneId != null) {
+                val startZdt = Instant.ofEpochMilli(bounds.startWallMs).atZone(zoneId)
+                val endZdt = Instant.ofEpochMilli(nowWallMs).atZone(zoneId)
+                if (startZdt.toLocalDate() == endZdt.toLocalDate()) {
+                    "${startZdt.format(MONTH_DAY_FORMAT)} ${startZdt.format(HOUR_DETAIL_FORMAT)}–${endZdt.format(HOUR_DETAIL_FORMAT)}"
+                } else {
+                    "${startZdt.format(MONTH_DAY_FORMAT)} ${startZdt.format(HOUR_DETAIL_FORMAT)} – ${endZdt.format(HOUR_DETAIL_FORMAT)}"
+                }
+            } else {
+                (bounds.startDate ?: today).format(ACCESSIBLE_DATE_FORMAT)
+            }
+        }
 
         StatsRange.THIS_WEEK -> {
-            val start = bounds.startDate ?: today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            val endIncl = (bounds.endDateExclusive ?: start.plusWeeks(1)).minusDays(1)
-            "${start.format(WEEKDAY_MONTH_DAY_FORMAT)} – ${endIncl.format(WEEKDAY_MONTH_DAY_FORMAT)}"
+            if (periodMode == StatsPeriodMode.ROLLING) {
+                val start = bounds.startDate ?: today.minusDays(7)
+                val endIncl = (bounds.endDateExclusive ?: today.plusDays(1)).minusDays(1)
+                formatShortRollingDateSpan(start, endIncl)
+            } else {
+                val start = bounds.startDate ?: today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val endIncl = (bounds.endDateExclusive ?: start.plusWeeks(1)).minusDays(1)
+                "${start.format(WEEKDAY_MONTH_DAY_FORMAT)} – ${endIncl.format(WEEKDAY_MONTH_DAY_FORMAT)}"
+            }
         }
 
         StatsRange.THIS_MONTH -> {
-            val start = bounds.startDate ?: today.withDayOfMonth(1)
-            val endIncl = (bounds.endDateExclusive ?: start.plusMonths(1)).minusDays(1)
-            "${start.format(MONTH_DAY_FORMAT)} – ${endIncl.format(MONTH_DAY_YEAR_FORMAT)}"
+            if (periodMode == StatsPeriodMode.ROLLING) {
+                val start = bounds.startDate ?: today.minusDays(30)
+                val endIncl = (bounds.endDateExclusive ?: today.plusDays(1)).minusDays(1)
+                formatShortRollingDateSpan(start, endIncl)
+            } else {
+                val start = bounds.startDate ?: today.withDayOfMonth(1)
+                val endIncl = (bounds.endDateExclusive ?: start.plusMonths(1)).minusDays(1)
+                "${start.format(MONTH_DAY_FORMAT)} – ${endIncl.format(MONTH_DAY_YEAR_FORMAT)}"
+            }
         }
 
         StatsRange.ALL_TIME -> {
@@ -247,12 +311,63 @@ object StudyStatisticsCalculator {
         }
     }
 
+    private fun formatShortRollingDateSpan(start: LocalDate, endIncl: LocalDate): String =
+        if (start.year == endIncl.year) {
+            "${start.format(MONTH_DAY_FORMAT)} – ${endIncl.format(MONTH_DAY_FORMAT)}"
+        } else {
+            "${start.format(MONTH_DAY_SHORT_YEAR_FORMAT)} – ${endIncl.format(MONTH_DAY_SHORT_YEAR_FORMAT)}"
+        }
+
     fun computeBounds(
         range: StatsRange,
         nowWallMs: Long,
         zoneId: ZoneId,
+        periodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     ): CalendarBounds {
-        val today = Instant.ofEpochMilli(nowWallMs).atZone(zoneId).toLocalDate()
+        val nowInstant = Instant.ofEpochMilli(nowWallMs)
+        val today = nowInstant.atZone(zoneId).toLocalDate()
+        if (periodMode == StatsPeriodMode.ROLLING) {
+            val endWallMs = nowWallMs + 1L
+            return when (range) {
+                StatsRange.TODAY -> {
+                    val startWallMs = nowWallMs - ROLLING_24H_MS
+                    CalendarBounds(
+                        startWallMs = startWallMs,
+                        endWallMs = endWallMs,
+                        startDate = Instant.ofEpochMilli(startWallMs).atZone(zoneId).toLocalDate(),
+                        endDateExclusive = today.plusDays(1),
+                    )
+                }
+
+                StatsRange.THIS_WEEK -> {
+                    val startWallMs = nowWallMs - ROLLING_7D_MS
+                    CalendarBounds(
+                        startWallMs = startWallMs,
+                        endWallMs = endWallMs,
+                        startDate = Instant.ofEpochMilli(startWallMs).atZone(zoneId).toLocalDate(),
+                        endDateExclusive = today.plusDays(1),
+                    )
+                }
+
+                StatsRange.THIS_MONTH -> {
+                    val startWallMs = nowWallMs - ROLLING_30D_MS
+                    CalendarBounds(
+                        startWallMs = startWallMs,
+                        endWallMs = endWallMs,
+                        startDate = Instant.ofEpochMilli(startWallMs).atZone(zoneId).toLocalDate(),
+                        endDateExclusive = today.plusDays(1),
+                    )
+                }
+
+                StatsRange.ALL_TIME -> CalendarBounds(
+                    startWallMs = null,
+                    endWallMs = null,
+                    startDate = null,
+                    endDateExclusive = null,
+                )
+            }
+        }
+
         return when (range) {
             StatsRange.TODAY -> {
                 val tomorrow = today.plusDays(1)
@@ -304,7 +419,7 @@ object StudyStatisticsCalculator {
         nowWallMs: Long,
         zoneId: ZoneId,
     ): Int {
-        val weekBounds = computeBounds(StatsRange.THIS_WEEK, nowWallMs, zoneId)
+        val weekBounds = computeBounds(StatsRange.THIS_WEEK, nowWallMs, zoneId, StatsPeriodMode.CALENDAR)
         val start = weekBounds.startWallMs ?: return 0
         val end = weekBounds.endWallMs ?: return 0
         return computeActualWeeklyMinutes(
@@ -320,16 +435,22 @@ object StudyStatisticsCalculator {
         range: StatsRange,
         nowWallMs: Long,
         zoneId: ZoneId,
+        periodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     ): StudyStatisticsSnapshot {
         val today = Instant.ofEpochMilli(nowWallMs).atZone(zoneId).toLocalDate()
         val currentMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val bounds = computeBounds(range, nowWallMs, zoneId)
+        val bounds = computeBounds(range, nowWallMs, zoneId, periodMode)
 
         val inRange = if (bounds.startWallMs != null && bounds.endWallMs != null) {
             sessions.filter { it.endedAtWallMs >= bounds.startWallMs && it.endedAtWallMs < bounds.endWallMs }
         } else {
             sessions
         }
+        val recentSessions = inRange.sortedWith(
+            compareByDescending<StudySession> { it.endedAtWallMs }
+                .thenByDescending { it.startedAtWallMs }
+                .thenBy { it.id }
+        )
 
         val totalDurationMs = inRange.sumOf { it.durationMs.coerceAtLeast(0L) }
         val savedCount = inRange.size
@@ -346,12 +467,21 @@ object StudyStatisticsCalculator {
         )
 
         val hourlyBuckets = if (range == StatsRange.TODAY) {
-            buildHourlyBuckets(
-                sessionsInRange = inRange,
-                today = today,
-                nowWallMs = nowWallMs,
-                zoneId = zoneId,
-            )
+            if (periodMode == StatsPeriodMode.ROLLING && bounds.startWallMs != null) {
+                buildRollingHourlyBuckets(
+                    sessionsInRange = inRange,
+                    startWallMs = bounds.startWallMs,
+                    nowWallMs = nowWallMs,
+                    zoneId = zoneId,
+                )
+            } else {
+                buildHourlyBuckets(
+                    sessionsInRange = inRange,
+                    today = today,
+                    nowWallMs = nowWallMs,
+                    zoneId = zoneId,
+                )
+            }
         } else {
             emptyList()
         }
@@ -361,7 +491,9 @@ object StudyStatisticsCalculator {
             range = range,
             bounds = bounds,
             today = today,
+            nowWallMs = nowWallMs,
             zoneId = zoneId,
+            periodMode = periodMode,
         )
 
         val weeklyBuckets = buildWeeklyBuckets(
@@ -389,6 +521,9 @@ object StudyStatisticsCalculator {
             bounds = bounds,
             dailyBuckets = dailyBuckets,
             today = today,
+            periodMode = periodMode,
+            nowWallMs = nowWallMs,
+            zoneId = zoneId,
         )
 
         val monthlyBuckets = if (range == StatsRange.ALL_TIME) {
@@ -418,6 +553,8 @@ object StudyStatisticsCalculator {
             monthlyBuckets = monthlyBuckets,
             recentWeeklyTrendBuckets = recentWeeklyTrendBuckets,
             thisWeekActualMinutes = thisWeekActualMinutes,
+            periodMode = periodMode,
+            recentSessions = recentSessions,
         )
     }
 
@@ -487,27 +624,16 @@ object StudyStatisticsCalculator {
         range: StatsRange,
         bounds: CalendarBounds,
         today: LocalDate,
+        nowWallMs: Long,
         zoneId: ZoneId,
+        periodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     ): List<TimeBucket> {
         val byDate = sessionsInRange.groupBy { session ->
             Instant.ofEpochMilli(session.endedAtWallMs).atZone(zoneId).toLocalDate()
         }
 
-        val dates: List<LocalDate> = when (range) {
-            StatsRange.TODAY -> listOf(today)
-            StatsRange.THIS_WEEK -> {
-                val start = bounds.startDate ?: today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                (0L until 7L).map { start.plusDays(it) }
-            }
-
-            StatsRange.THIS_MONTH -> {
-                val start = bounds.startDate ?: today.withDayOfMonth(1)
-                val endExcl = bounds.endDateExclusive ?: start.plusMonths(1)
-                val dayCount = ChronoUnit.DAYS.between(start, endExcl).coerceAtLeast(1L)
-                (0L until dayCount).map { start.plusDays(it) }
-            }
-
-            StatsRange.ALL_TIME -> {
+        val dates: List<LocalDate> = when {
+            range == StatsRange.ALL_TIME -> {
                 if (byDate.isEmpty()) {
                     emptyList()
                 } else {
@@ -522,24 +648,68 @@ object StudyStatisticsCalculator {
                     }
                 }
             }
+
+            periodMode == StatsPeriodMode.ROLLING -> {
+                val minSessionDate = byDate.keys.minOrNull()
+                val maxSessionDate = byDate.keys.maxOrNull()
+                val firstDate = listOfNotNull(bounds.startDate, minSessionDate).minOrNull() ?: today
+                val lastDate = listOfNotNull(today, maxSessionDate).maxOrNull() ?: today
+                val dayCount = ChronoUnit.DAYS.between(firstDate, lastDate.plusDays(1)).coerceAtLeast(1L)
+                (0L until dayCount).map { firstDate.plusDays(it) }
+            }
+
+            range == StatsRange.TODAY -> listOf(today)
+
+            range == StatsRange.THIS_WEEK -> {
+                val start = bounds.startDate ?: today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                (0L until 7L).map { start.plusDays(it) }
+            }
+
+            else -> { // Calendar THIS_MONTH
+                val start = bounds.startDate ?: today.withDayOfMonth(1)
+                val endExcl = bounds.endDateExclusive ?: start.plusMonths(1)
+                val dayCount = ChronoUnit.DAYS.between(start, endExcl).coerceAtLeast(1L)
+                (0L until dayCount).map { start.plusDays(it) }
+            }
         }
+
+        val startZdt = bounds.startWallMs?.let { Instant.ofEpochMilli(it).atZone(zoneId) }
+        val nowZdt = Instant.ofEpochMilli(nowWallMs).atZone(zoneId)
 
         return dates.map { date ->
             val items = byDate[date].orEmpty()
             val shortLabel = when (range) {
-                StatsRange.TODAY -> "Today"
-                StatsRange.THIS_WEEK -> date.format(DAY_SHORT_FORMAT)
-                StatsRange.THIS_MONTH -> date.dayOfMonth.toString()
+                StatsRange.TODAY -> if (periodMode == StatsPeriodMode.ROLLING) date.format(DAY_SHORT_FORMAT) else "Today"
+                StatsRange.THIS_WEEK -> if (periodMode == StatsPeriodMode.ROLLING && dates.size > 7) {
+                    date.format(MONTH_DAY_FORMAT)
+                } else {
+                    date.format(DAY_SHORT_FORMAT)
+                }
+                StatsRange.THIS_MONTH -> if (periodMode == StatsPeriodMode.ROLLING) date.format(MONTH_DAY_FORMAT) else date.dayOfMonth.toString()
                 StatsRange.ALL_TIME -> date.format(MONTH_DAY_FORMAT)
+            }
+            val accessible = date.format(ACCESSIBLE_DATE_FORMAT)
+            val detail = if (periodMode == StatsPeriodMode.ROLLING && range != StatsRange.ALL_TIME && startZdt != null) {
+                val isPartialStart = date == dates.first() &&
+                    startZdt.toLocalDate() == date &&
+                    (startZdt.hour != 0 || startZdt.minute != 0 || startZdt.second != 0 || startZdt.nano != 0)
+                when {
+                    isPartialStart -> "${date.format(WEEKDAY_MONTH_DAY_FORMAT)} (from ${startZdt.format(HOUR_DETAIL_FORMAT)})"
+                    date == today -> "${date.format(WEEKDAY_MONTH_DAY_FORMAT)} (to ${nowZdt.format(HOUR_DETAIL_FORMAT)})"
+                    else -> accessible
+                }
+            } else {
+                accessible
             }
             TimeBucket(
                 startDate = date,
                 endDateExclusive = date.plusDays(1),
                 shortLabel = shortLabel,
-                accessibleLabel = date.format(ACCESSIBLE_DATE_FORMAT),
+                accessibleLabel = accessible,
                 totalDurationMs = items.sumOf { it.durationMs.coerceAtLeast(0L) },
                 sessionCount = items.size,
                 isCurrent = date == today,
+                detailLabel = detail,
             )
         }
     }
@@ -559,9 +729,16 @@ object StudyStatisticsCalculator {
         }
 
         if (range == StatsRange.THIS_MONTH) {
-            val monthStart = bounds.startDate ?: currentMonday
-            val monthEndExcl = bounds.endDateExclusive ?: monthStart.plusMonths(1)
-            val monthEndIncl = monthEndExcl.minusDays(1)
+            val minSessionDate = sessionsInRange.minOfOrNull {
+                Instant.ofEpochMilli(it.endedAtWallMs).atZone(zoneId).toLocalDate()
+            }
+            val maxSessionDate = sessionsInRange.maxOfOrNull {
+                Instant.ofEpochMilli(it.endedAtWallMs).atZone(zoneId).toLocalDate()
+            }
+            val rawStart = bounds.startDate ?: currentMonday
+            val rawEndIncl = (bounds.endDateExclusive ?: rawStart.plusMonths(1)).minusDays(1)
+            val monthStart = listOfNotNull(rawStart, minSessionDate).minOrNull() ?: rawStart
+            val monthEndIncl = listOfNotNull(rawEndIncl, maxSessionDate).maxOrNull() ?: rawEndIncl
             val firstMonday = monthStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val lastMonday = monthEndIncl.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val weekCount = ChronoUnit.WEEKS.between(firstMonday, lastMonday) + 1L
@@ -694,6 +871,59 @@ object StudyStatisticsCalculator {
                 isCurrent = nowWallMs in startMs until endMs,
                 bucketKey = "hour_$startMs",
                 detailLabel = "${cursor.format(HOUR_DETAIL_FORMAT)}–${next.format(HOUR_DETAIL_FORMAT)}",
+            )
+            cursor = next
+        }
+        return result
+    }
+
+    /**
+     * Iterates actual local clock hours covering the rolling 24-hour window `[startWallMs, nowWallMs]`
+     * in [zoneId] via `ZonedDateTime.plusHours(1)`:
+     * - 24 buckets when [nowWallMs] falls on an exact local hour boundary (even across DST transitions)
+     * - 25 clock-aligned buckets when [nowWallMs] falls mid-hour (first and last bins clamped to cutoff)
+     * - Repeated fall-back DST local hours stay distinct by instant key and `*` suffix.
+     */
+    private fun buildRollingHourlyBuckets(
+        sessionsInRange: List<StudySession>,
+        startWallMs: Long,
+        nowWallMs: Long,
+        zoneId: ZoneId,
+    ): List<TimeBucket> {
+        val result = mutableListOf<TimeBucket>()
+        val seenLocalDateHour = HashSet<Pair<LocalDate, Int>>()
+        val startZoned = Instant.ofEpochMilli(startWallMs).atZone(zoneId)
+        val nowZoned = Instant.ofEpochMilli(nowWallMs).atZone(zoneId)
+        var cursor = startZoned.truncatedTo(ChronoUnit.HOURS)
+
+        while (cursor.toInstant().toEpochMilli() < nowWallMs) {
+            val next = cursor.plusHours(1)
+            val bucketStartMs = cursor.toInstant().toEpochMilli()
+            val bucketEndMs = next.toInstant().toEpochMilli()
+            val isLastBucket = bucketEndMs >= nowWallMs
+            val items = sessionsInRange.filter { session ->
+                session.endedAtWallMs >= bucketStartMs &&
+                    if (isLastBucket) session.endedAtWallMs <= nowWallMs else session.endedAtWallMs < bucketEndMs
+            }
+            val localDate = cursor.toLocalDate()
+            val localHour = cursor.hour
+            val isRepeatedDstHour = !seenLocalDateHour.add(localDate to localHour)
+            val shortLabel = formatShortHour(localHour, isRepeatedDstHour)
+            val displayStart = if (bucketStartMs < startWallMs) startZoned else cursor
+            val displayEnd = if (bucketEndMs > nowWallMs) nowZoned else next
+            val dayPrefix = displayStart.format(DAY_SHORT_FORMAT)
+            val detailLabel = "$dayPrefix ${displayStart.format(HOUR_DETAIL_FORMAT)}–${displayEnd.format(HOUR_DETAIL_FORMAT)}"
+            val accessible = "${displayStart.format(ROLLING_HOUR_ACCESSIBLE_FORMAT)} – ${displayEnd.format(HOUR_ACCESSIBLE_FORMAT)}"
+            result += TimeBucket(
+                startDate = localDate,
+                endDateExclusive = localDate.plusDays(1),
+                shortLabel = shortLabel,
+                accessibleLabel = accessible,
+                totalDurationMs = items.sumOf { it.durationMs.coerceAtLeast(0L) },
+                sessionCount = items.size,
+                isCurrent = isLastBucket,
+                bucketKey = "rolling_hour_$bucketStartMs",
+                detailLabel = detailLabel,
             )
             cursor = next
         }

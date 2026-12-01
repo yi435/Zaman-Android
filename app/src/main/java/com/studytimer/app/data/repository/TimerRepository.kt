@@ -120,6 +120,9 @@ class TimerRepository(
     val appearanceSettingsFlow: Flow<com.studytimer.app.domain.model.AppearanceSettings> =
         preferences.appearanceSettingsFlow
 
+    val statsPeriodModeFlow: Flow<com.studytimer.app.domain.stats.StatsPeriodMode> =
+        preferences.statsPeriodModeFlow
+
     val alertSettingsFlow: Flow<com.studytimer.app.domain.model.AlertSettings> =
         preferences.alertSettingsFlow
 
@@ -320,6 +323,10 @@ class TimerRepository(
         preferences.setQuickPause(enabled)
     }
 
+    suspend fun setStatsPeriodMode(mode: com.studytimer.app.domain.stats.StatsPeriodMode) {
+        preferences.setStatsPeriodMode(mode)
+    }
+
     suspend fun setKeepScreenOnWhileRunning(enabled: Boolean) {
         preferences.setKeepScreenOnWhileRunning(enabled)
     }
@@ -455,6 +462,7 @@ class TimerRepository(
             val alerts = preferences.currentAlertSettings()
             val lastSubjectId = preferences.lastSelectedSubjectIdFlow.first()
             val dailyTargetMinutes = preferences.currentDailyStudyTargetMinutes()
+            val statsPeriodMode = preferences.currentStatsPeriodMode()
 
             val media = withContext(Dispatchers.IO) {
                 val photoBytes = if (appearance.hasCustomClockBackground) {
@@ -491,6 +499,7 @@ class TimerRepository(
                     alerts = alerts,
                     lastSelectedSubjectId = lastSubjectId,
                     dailyStudyTargetMinutes = dailyTargetMinutes,
+                    statsPeriodMode = statsPeriodMode,
                     media = media,
                 ),
                 exportedAtWallMs = nowWallMs,

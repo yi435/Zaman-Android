@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.studytimer.app.domain.learning.WeeklyGoalProgress
 import com.studytimer.app.domain.stats.ChartGranularity
 import com.studytimer.app.domain.stats.ChartVisualStyle
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.stats.StatsRange
 import com.studytimer.app.domain.stats.StudyStatisticsCalculator
 import com.studytimer.app.domain.stats.StudyStatisticsSnapshot
@@ -67,6 +68,7 @@ import kotlin.math.roundToInt
 @Composable
 fun StatsRangeSelector(
     selectedRange: StatsRange,
+    periodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     onSelectRange: (StatsRange) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,7 +80,7 @@ fun StatsRangeSelector(
             FilterChip(
                 selected = range == selectedRange,
                 onClick = { onSelectRange(range) },
-                label = { Text(range.label, maxLines = 1) },
+                label = { Text(range.labelFor(periodMode), maxLines = 1) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = StudyColors.FocusAccentDim,
                     selectedLabelColor = StudyColors.TextPrimary,
@@ -117,7 +119,7 @@ fun StatsSummarySection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stats.range.label,
+                        text = stats.rangeLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = StudyColors.TextSecondary,
                     )
@@ -264,9 +266,10 @@ fun StatsChartCard(
         buckets.maxOfOrNull { it.totalDurationMs } ?: 0L
     }
     val hasAnyStudyTime = maxDurationMs > 0L
-    val bucketSetKey = remember(stats.range, effectiveGranularity, visualStyle, buckets) {
+    val bucketSetKey = remember(stats.range, stats.periodMode, effectiveGranularity, visualStyle, buckets) {
         listOf(
             stats.range.name,
+            stats.periodMode.name,
             effectiveGranularity.name,
             visualStyle.name,
             buckets.map { it.bucketKey },
@@ -304,6 +307,8 @@ fun StatsChartCard(
                         text = caption,
                         style = MaterialTheme.typography.bodyMedium,
                         color = StudyColors.TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))

@@ -496,4 +496,316 @@ class StudyStatisticsCalculatorTest {
         assertTrue(allWeeklyLine.isLineChart)
         assertEquals(allStats.weeklyBuckets.size, allWeeklyLine.buckets.size)
     }
+
+    @Test
+    fun statsPeriodModeDefaultsToCalendarAndRollingLabelsMatchSpecification() {
+        assertEquals(StatsPeriodMode.CALENDAR, StatsPeriodMode.fromStored(null))
+        assertEquals(StatsPeriodMode.CALENDAR, StatsPeriodMode.fromStored("unknown"))
+        assertEquals(StatsPeriodMode.CALENDAR, StatsPeriodMode.fromStored("calendar"))
+        assertEquals(StatsPeriodMode.ROLLING, StatsPeriodMode.fromStored("rolling"))
+        assertEquals(StatsPeriodMode.ROLLING, StatsPeriodMode.fromStored("ROLLING"))
+
+        assertEquals("Today", StatsRange.TODAY.labelFor(StatsPeriodMode.CALENDAR))
+        assertEquals("This week", StatsRange.THIS_WEEK.labelFor(StatsPeriodMode.CALENDAR))
+        assertEquals("This month", StatsRange.THIS_MONTH.labelFor(StatsPeriodMode.CALENDAR))
+        assertEquals("All time", StatsRange.ALL_TIME.labelFor(StatsPeriodMode.CALENDAR))
+
+        assertEquals("Last 24 hours", StatsRange.TODAY.labelFor(StatsPeriodMode.ROLLING))
+        assertEquals("Last 7 days", StatsRange.THIS_WEEK.labelFor(StatsPeriodMode.ROLLING))
+        assertEquals("Last 30 days", StatsRange.THIS_MONTH.labelFor(StatsPeriodMode.ROLLING))
+        assertEquals("All time", StatsRange.ALL_TIME.labelFor(StatsPeriodMode.ROLLING))
+    }
+
+    @Test
+    fun rollingLast24HoursCutsOffAccuratelyToNowWithHourlyBinsAndRangeScopedRecentSessions() {
+        val zone = ZoneOffset.UTC
+        // Mid-hour now: Mon Nov 30, 2026 14:35 UTC -> 24h cutoff is Sun Nov 29, 2026 14:35 UTC
+        val nowMid = LocalDateTime.of(2026, 11, 30, 14, 35).toInstant(zone).toEpochMilli()
+        val exactStart = nowMid - StudyStatisticsCalculator.ROLLING_24H_MS
+        val subjects = listOf(
+            Subject("math", "Math", 0xFF6C8CFFL, 1_000L),
+            Subject("bio", "Biology", 0xFF4ADE80L, 2_000L),
+        )
+        val sessions = listOf(
+            session("too-old", exactStart - 1L, 60L * 60_000L, subjectId = "bio"),
+            session("at-cutoff", exactStart, 20L * 60_000L, subjectId = "math"),
+            session("yesterday-eve", LocalDateTime.of(2026, 11, 29, 22, 10).toInstant(zone).toEpochMilli(), 30L * 60_000L, subjectId = "bio"),
+            session("at-now", nowMid, 15L * 60_000L, subjectId = "math"),
+            session("future-excl", nowMid + 1L, 45L * 60_000L, subjectId = "bio"),
+        )
+
+        val snap = StudyStatisticsCalculator.calculate(
+            sessions = sessions,
+            subjects = subjects,
+            range = StatsRange.TODAY,
+            nowWallMs = nowMid,
+            zoneId = zone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals(StatsPeriodMode.ROLLING, snap.periodMode)
+        assertEquals("Last 24 hours", snap.rangeLabel)
+        assertEquals("Nov 29 14:35 – 14:35", snap.rangeDateLabel)
+        assertEquals(
+            "Hourly · Last 24h",
+            StudyStatisticsCalculator.resolveChartSeries(snap, ChartGranularity.DAILY, ChartVisualStyle.BARS).caption,
+        )
+        assertEquals(65L * 60_000L, snap.totalDurationMs) // 20m + 30m + 15m
+        assertEquals(3, snap.savedSessionCount)
+        assertEquals(25, snap.hourlyBuckets.size) // Sun 14:35..15:00 through Mon 14:00..14:35
+        assertEquals(65L * 60_000L, snap.hourlyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(3, snap.hourlyBuckets.sumOf { it.sessionCount })
+        assertTrue(snap.hourlyBuckets.last().isCurrent)
+        assertEquals("Sun 14:35–15:00", snap.hourlyBuckets.first().detailLabel)
+        assertEquals("Mon 14:00–14:35", snap.hourlyBuckets.last().detailLabel)
+
+        // Subject breakdown & recent sessions strictly follow the rolling 24h range
+        assertEquals(2, snap.subjectBreakdown.size)
+        assertEquals("math", snap.subjectBreakdown[0].subjectId)
+        assertEquals(35L * 60_000L, snap.subjectBreakdown[0].totalDurationMs)
+        assertEquals("bio", snap.subjectBreakdown[1].subjectId)
+        assertEquals(30L * 60_000L, snap.subjectBreakdown[1].totalDurationMs)
+        assertEquals(listOf("at-now", "yesterday-eve", "at-cutoff"), snap.recentSessions.map { it.id })
+
+        // Exact top-of-hour now produces 24 hourly buckets and still captures a session ending at exact now
+        val nowTop = LocalDateTime.of(2026, 11, 30, 14, 0).toInstant(zone).toEpochMilli()
+        val topSnap = StudyStatisticsCalculator.calculate(
+            sessions = listOf(
+                session("top-old", nowTop - StudyStatisticsCalculator.ROLLING_24H_MS - 1L, 10L * 60_000L),
+                session("top-start", nowTop - StudyStatisticsCalculator.ROLLING_24H_MS, 15L * 60_000L),
+                session("top-now", nowTop, 25L * 60_000L),
+            ),
+            subjects = emptyList(),
+            range = StatsRange.TODAY,
+            nowWallMs = nowTop,
+            zoneId = zone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals(24, topSnap.hourlyBuckets.size)
+        assertEquals(40L * 60_000L, topSnap.hourlyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(25L * 60_000L, topSnap.hourlyBuckets.last().totalDurationMs)
+        assertTrue(topSnap.hourlyBuckets.last().isCurrent)
+    }
+
+    @Test
+    fun rolling7And30DaysUseTrueElapsedWindowsIncludingJustAfterMidnightAndPartialOldestDate() {
+        val zone = ZoneOffset.UTC
+        // Just after midnight: Tue Dec 1, 2026 00:05 UTC
+        // True 7x24h cutoff = Tue Nov 24, 2026 00:05 UTC; True 30x24h cutoff = Sun Nov 1, 2026 00:05 UTC
+        val nowWall = LocalDateTime.of(2026, 12, 1, 0, 5).toInstant(zone).toEpochMilli()
+        val start7 = nowWall - StudyStatisticsCalculator.ROLLING_7D_MS
+        val start30 = nowWall - StudyStatisticsCalculator.ROLLING_30D_MS
+
+        val sessions = listOf(
+            // Exactly outside and inside 30x24h (partial oldest date: Sun Nov 1)
+            session("m30-out", start30 - 1L, 50L * 60_000L),
+            session("m30-in-exact", start30, 40L * 60_000L),
+            session("m30-partial-oldest", LocalDateTime.of(2026, 11, 1, 18, 0).toInstant(zone).toEpochMilli(), 15L * 60_000L),
+            // Exactly outside and inside 7x24h (partial oldest date: Tue Nov 24)
+            session("w7-out", start7 - 1L, 35L * 60_000L),
+            session("w7-in-exact", start7, 20L * 60_000L),
+            session("w7-partial-oldest", LocalDateTime.of(2026, 11, 24, 19, 30).toInstant(zone).toEpochMilli(), 10L * 60_000L),
+            session("nov29-sun", LocalDateTime.of(2026, 11, 29, 20, 0).toInstant(zone).toEpochMilli(), 30L * 60_000L),
+            // Exact now and future
+            session("dec1-now", nowWall, 25L * 60_000L),
+            session("dec1-future", nowWall + 1L, 60L * 60_000L),
+        )
+
+        val rolling7 = StudyStatisticsCalculator.calculate(
+            sessions = sessions,
+            subjects = emptyList(),
+            range = StatsRange.THIS_WEEK,
+            nowWallMs = nowWall,
+            zoneId = zone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals("Last 7 days", rolling7.rangeLabel)
+        assertEquals("Nov 24 – Dec 1", rolling7.rangeDateLabel)
+        assertEquals(8, rolling7.dailyBuckets.size) // Nov 24 (partial) .. Dec 1 (partial)
+        assertEquals(LocalDate.of(2026, 11, 24), rolling7.dailyBuckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 12, 1), rolling7.dailyBuckets.last().startDate)
+        assertEquals("Nov 24", rolling7.dailyBuckets.first().shortLabel)
+        assertEquals("Dec 1", rolling7.dailyBuckets.last().shortLabel)
+        // Includes w7-in-exact (20) + w7-partial-oldest (10) + nov29-sun (30) + dec1-now (25) = 85m; excludes w7-out & dec1-future!
+        assertEquals(85L * 60_000L, rolling7.totalDurationMs)
+        assertEquals(4, rolling7.savedSessionCount)
+        assertEquals(85L * 60_000L, rolling7.dailyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(4, rolling7.dailyBuckets.sumOf { it.sessionCount })
+        // Partial oldest date bucket holds both Nov 24 eligible sessions (20m + 10m = 30m)
+        assertEquals(30L * 60_000L, rolling7.dailyBuckets.first().totalDurationMs)
+        assertEquals(listOf("dec1-now", "nov29-sun", "w7-partial-oldest", "w7-in-exact"), rolling7.recentSessions.map { it.id })
+        // Calendar Mon–Sun weekly goal seam preserved untouched!
+        val calWeekBounds = StudyStatisticsCalculator.computeBounds(StatsRange.THIS_WEEK, nowWall, zone, StatsPeriodMode.CALENDAR)
+        assertEquals(
+            computeActualWeeklyMinutes(sessions, calWeekBounds.startWallMs!!, calWeekBounds.endWallMs!!),
+            rolling7.thisWeekActualMinutes,
+        )
+
+        val rolling30 = StudyStatisticsCalculator.calculate(
+            sessions = sessions,
+            subjects = emptyList(),
+            range = StatsRange.THIS_MONTH,
+            nowWallMs = nowWall,
+            zoneId = zone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals("Last 30 days", rolling30.rangeLabel)
+        assertEquals("Nov 1 – Dec 1", rolling30.rangeDateLabel)
+        assertEquals(31, rolling30.dailyBuckets.size) // Nov 1 (partial) .. Dec 1 (partial)
+        assertEquals(LocalDate.of(2026, 11, 1), rolling30.dailyBuckets.first().startDate)
+        assertEquals(LocalDate.of(2026, 12, 1), rolling30.dailyBuckets.last().startDate)
+        // Includes m30-in-exact (40) + m30-partial-oldest (15) + w7-out (35) + w7-in-exact (20) + w7-partial-oldest (10) + nov29-sun (30) + dec1-now (25) = 175m
+        assertEquals(175L * 60_000L, rolling30.totalDurationMs)
+        assertEquals(7, rolling30.savedSessionCount)
+        assertEquals(175L * 60_000L, rolling30.dailyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(7, rolling30.dailyBuckets.sumOf { it.sessionCount })
+        assertEquals(175L * 60_000L, rolling30.weeklyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(7, rolling30.weeklyBuckets.sumOf { it.sessionCount })
+        // Partial oldest date bucket holds both Nov 1 eligible sessions (40m + 15m = 55m)
+        assertEquals(55L * 60_000L, rolling30.dailyBuckets.first().totalDurationMs)
+        assertEquals(55L * 60_000L, rolling30.weeklyBuckets.first().totalDurationMs)
+        assertEquals(
+            listOf("dec1-now", "nov29-sun", "w7-partial-oldest", "w7-in-exact", "w7-out", "m30-partial-oldest", "m30-in-exact"),
+            rolling30.recentSessions.map { it.id },
+        )
+
+        // ALL_TIME semantics are identical between Calendar and Rolling
+        val allCal = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.ALL_TIME, nowWall, zone, StatsPeriodMode.CALENDAR)
+        val allRoll = StudyStatisticsCalculator.calculate(sessions, emptyList(), StatsRange.ALL_TIME, nowWall, zone, StatsPeriodMode.ROLLING)
+        assertEquals("All time", allRoll.rangeLabel)
+        assertEquals(allCal.totalDurationMs, allRoll.totalDurationMs)
+        assertEquals(allCal.savedSessionCount, allRoll.savedSessionCount)
+        assertEquals(allCal.weeklyBuckets, allRoll.weeklyBuckets)
+        assertEquals(allCal.monthlyBuckets, allRoll.monthlyBuckets)
+        assertEquals(allCal.recentSessions, allRoll.recentSessions)
+    }
+
+    @Test
+    fun rolling24h7d30dConserveAllTimeAcrossDstSpringForwardFallBackAndLocalDateCrossings() {
+        val nyZone = ZoneId.of("America/New_York")
+
+        // 1. 24h Spring-forward: Sun Mar 8, 2026 14:00 EDT -> 24 real hours ago is Sat Mar 7, 2026 13:00 EST
+        val springNow = LocalDateTime.of(2026, 3, 8, 14, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val sat1300Est = LocalDateTime.of(2026, 3, 7, 13, 0).atZone(nyZone).toInstant().toEpochMilli()
+        val sun0315Edt = LocalDateTime.of(2026, 3, 8, 3, 15).atZone(nyZone).toInstant().toEpochMilli()
+
+        val spring24 = StudyStatisticsCalculator.calculate(
+            sessions = listOf(
+                session("before-24h", sat1300Est - 1L, 30L * 60_000L),
+                session("at-24h", sat1300Est, 20L * 60_000L),
+                session("post-spring", sun0315Edt, 25L * 60_000L),
+            ),
+            subjects = emptyList(),
+            range = StatsRange.TODAY,
+            nowWallMs = springNow,
+            zoneId = nyZone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals(24, spring24.hourlyBuckets.size)
+        assertEquals(24, spring24.hourlyBuckets.map { it.bucketKey }.toSet().size)
+        assertEquals("Mar 7 13:00 – 14:00", spring24.rangeDateLabel)
+        assertEquals(45L * 60_000L, spring24.totalDurationMs)
+        assertEquals(45L * 60_000L, spring24.hourlyBuckets.sumOf { it.totalDurationMs })
+
+        // 2. 7x24h & 30x24h across Spring-forward DST just after midnight (Mon Mar 9, 2026 00:30 EDT):
+        // 7x24h crosses into Sun Mar 1 23:30 EST (9 local dates: Mar 1..Mar 9!)
+        // 30x24h crosses into Fri Feb 6 23:30 EST (32 local dates: Feb 6..Mar 9!)
+        val postSpringMidnight = LocalDateTime.of(2026, 3, 9, 0, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val start7Spring = postSpringMidnight - StudyStatisticsCalculator.ROLLING_7D_MS
+        val start30Spring = postSpringMidnight - StudyStatisticsCalculator.ROLLING_30D_MS
+
+        assertEquals(LocalDate.of(2026, 3, 1), java.time.Instant.ofEpochMilli(start7Spring).atZone(nyZone).toLocalDate())
+        assertEquals(LocalDate.of(2026, 2, 6), java.time.Instant.ofEpochMilli(start30Spring).atZone(nyZone).toLocalDate())
+
+        val dstCrossSessions = listOf(
+            session("m30-out", start30Spring - 1L, 45L * 60_000L),
+            session("m30-oldest-partial", start30Spring, 33_333L), // Feb 6 23:30 EST (partial oldest date!)
+            session("w7-out", start7Spring - 1L, 25L * 60_000L),
+            session("w7-oldest-partial", start7Spring, 12_345L), // Mar 1 23:30 EST (partial oldest date!)
+            session("mar8-dst", sun0315Edt, 44_444L),
+            session("mar9-now", postSpringMidnight, 55_555L),
+            session("mar9-future", postSpringMidnight + 1L, 99_999L),
+        )
+
+        val spring7 = StudyStatisticsCalculator.calculate(
+            sessions = dstCrossSessions,
+            subjects = emptyList(),
+            range = StatsRange.THIS_WEEK,
+            nowWallMs = postSpringMidnight,
+            zoneId = nyZone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals("Mar 1 – Mar 9", spring7.rangeDateLabel)
+        assertEquals(9, spring7.dailyBuckets.size)
+        assertEquals(12_345L + 44_444L + 55_555L, spring7.totalDurationMs)
+        assertEquals(spring7.totalDurationMs, spring7.dailyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(3, spring7.dailyBuckets.sumOf { it.sessionCount })
+        assertEquals(12_345L, spring7.dailyBuckets.first().totalDurationMs)
+
+        val spring30 = StudyStatisticsCalculator.calculate(
+            sessions = dstCrossSessions,
+            subjects = emptyList(),
+            range = StatsRange.THIS_MONTH,
+            nowWallMs = postSpringMidnight,
+            zoneId = nyZone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals("Feb 6 – Mar 9", spring30.rangeDateLabel)
+        assertEquals(32, spring30.dailyBuckets.size)
+        val expected30Ms = 33_333L + 25L * 60_000L + 12_345L + 44_444L + 55_555L
+        assertEquals(expected30Ms, spring30.totalDurationMs)
+        assertEquals(expected30Ms, spring30.dailyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(5, spring30.dailyBuckets.sumOf { it.sessionCount })
+        assertEquals(expected30Ms, spring30.weeklyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(5, spring30.weeklyBuckets.sumOf { it.sessionCount })
+        assertEquals(33_333L, spring30.dailyBuckets.first().totalDurationMs)
+
+        // 3. Fall-back DST: Sun Nov 1, 2026 14:00 EST -> 24h keeps both 1:00 AM hours distinct
+        val fallStart = LocalDate.of(2026, 11, 1).atStartOfDay(nyZone)
+        val first1AmMs = fallStart.plusHours(1).plusMinutes(20).toInstant().toEpochMilli()
+        val second1AmMs = fallStart.plusHours(2).plusMinutes(20).toInstant().toEpochMilli()
+        val fallNow = fallStart.plusHours(15).toInstant().toEpochMilli() // 14:00 EST
+
+        val fall24 = StudyStatisticsCalculator.calculate(
+            sessions = listOf(
+                session("fb1", first1AmMs, 15L * 60_000L),
+                session("fb2", second1AmMs, 25L * 60_000L),
+            ),
+            subjects = emptyList(),
+            range = StatsRange.TODAY,
+            nowWallMs = fallNow,
+            zoneId = nyZone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals(24, fall24.hourlyBuckets.size)
+        assertEquals(24, fall24.hourlyBuckets.map { it.bucketKey }.toSet().size)
+        assertEquals(40L * 60_000L, fall24.totalDurationMs)
+        assertEquals(40L * 60_000L, fall24.hourlyBuckets.sumOf { it.totalDurationMs })
+        assertEquals(15L * 60_000L, fall24.hourlyBuckets.single { it.shortLabel == "1a" }.totalDurationMs)
+        assertEquals(25L * 60_000L, fall24.hourlyBuckets.single { it.shortLabel == "1a*" }.totalDurationMs)
+
+        // 4. Local-date crossing across timezones (same instant falls on Nov 1 in NY vs Nov 2 in UTC)
+        val lateNyWall = LocalDateTime.of(2026, 11, 1, 23, 30).atZone(nyZone).toInstant().toEpochMilli()
+        val checkNow = lateNyWall + StudyStatisticsCalculator.ROLLING_7D_MS // exact 7x24h later -> included in BOTH zones!
+        val nyRoll7 = StudyStatisticsCalculator.calculate(
+            sessions = listOf(session("tz-edge", lateNyWall, 30L * 60_000L)),
+            subjects = emptyList(),
+            range = StatsRange.THIS_WEEK,
+            nowWallMs = checkNow,
+            zoneId = nyZone,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        val utcRoll7 = StudyStatisticsCalculator.calculate(
+            sessions = listOf(session("tz-edge", lateNyWall, 30L * 60_000L)),
+            subjects = emptyList(),
+            range = StatsRange.THIS_WEEK,
+            nowWallMs = checkNow,
+            zoneId = ZoneOffset.UTC,
+            periodMode = StatsPeriodMode.ROLLING,
+        )
+        assertEquals(30L * 60_000L, nyRoll7.totalDurationMs)
+        assertEquals(30L * 60_000L, utcRoll7.totalDurationMs)
+        // Same instant buckets onto its true local date in each timezone (Nov 1 in NY vs Nov 2 in UTC)
+        assertEquals(LocalDate.of(2026, 11, 1), nyRoll7.dailyBuckets.single { it.totalDurationMs > 0L }.startDate)
+        assertEquals(LocalDate.of(2026, 11, 2), utcRoll7.dailyBuckets.single { it.totalDurationMs > 0L }.startDate)
+    }
 }

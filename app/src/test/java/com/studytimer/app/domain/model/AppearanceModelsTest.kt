@@ -153,4 +153,34 @@ class AppearanceModelsTest {
         assertEquals(null, computeScaledBitmapDimensions(0, 1000))
         assertEquals(null, computeScaledBitmapDimensions(1000, -5))
     }
+
+    @Test
+    fun fullScreenControlsLayoutAdaptsForNarrowPortraitLargeTextAndSmallLandscape() {
+        // Standard portrait phone
+        val standard = resolveFullScreenControlsLayout(screenWidthDp = 412, screenHeightDp = 915, fontScale = 1.0f)
+        assertFalse(standard.horizontalActionContent)
+        assertTrue(standard.showTopLabels)
+        assertTrue(standard.showBottomLabels)
+        assertFalse(standard.compactTopBackgroundLabel)
+
+        // Narrow 320dp portrait phone at 125% text keeps top & bottom labels legible with compact Bg label
+        val narrow125 = resolveFullScreenControlsLayout(screenWidthDp = 320, screenHeightDp = 640, fontScale = 1.25f)
+        assertFalse(narrow125.horizontalActionContent)
+        assertTrue(narrow125.showTopLabels)
+        assertTrue(narrow125.showBottomLabels)
+        assertTrue(narrow125.compactTopBackgroundLabel)
+
+        // Small landscape phone switches to horizontal icon+label rows to maximize vertical room for clock digits
+        val smallLandscape = resolveFullScreenControlsLayout(screenWidthDp = 640, screenHeightDp = 360, fontScale = 1.25f)
+        assertTrue(smallLandscape.horizontalActionContent)
+        assertTrue(smallLandscape.showTopLabels)
+        assertTrue(smallLandscape.showBottomLabels)
+        assertFalse(smallLandscape.compactTopBackgroundLabel)
+
+        // Very large text on narrow portrait hides top labels cleanly while keeping icons & switch semantics
+        val narrow150 = resolveFullScreenControlsLayout(screenWidthDp = 320, screenHeightDp = 568, fontScale = 1.5f)
+        assertFalse(narrow150.horizontalActionContent)
+        assertFalse(narrow150.showTopLabels)
+        assertTrue(narrow150.showBottomLabels)
+    }
 }

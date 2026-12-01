@@ -174,3 +174,31 @@ fun shouldEnterPipOnUserLeave(
  */
 fun shouldEnterFullScreenOnExplicitStart(startInFullScreenEnabled: Boolean): Boolean =
     startInFullScreenEnabled
+
+data class FullScreenControlsLayout(
+    val horizontalActionContent: Boolean,
+    val showTopLabels: Boolean,
+    val showBottomLabels: Boolean,
+    val compactTopBackgroundLabel: Boolean,
+)
+
+/**
+ * Pure responsive layout rule for full-screen top (Font / Background / Awake / Exit) and
+ * bottom session action bars across narrow portrait phones, large font scales, and short landscape screens.
+ */
+fun resolveFullScreenControlsLayout(
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    fontScale: Float,
+): FullScreenControlsLayout {
+    val safeFontScale = fontScale.coerceAtLeast(1f)
+    val effectiveWidthDp = screenWidthDp / safeFontScale
+    val shortScreen = screenHeightDp < 420
+    val horizontal = shortScreen && screenWidthDp >= 480 && effectiveWidthDp >= 380f
+    return FullScreenControlsLayout(
+        horizontalActionContent = horizontal,
+        showTopLabels = effectiveWidthDp >= 235f,
+        showBottomLabels = effectiveWidthDp >= 210f,
+        compactTopBackgroundLabel = effectiveWidthDp < 360f,
+    )
+}

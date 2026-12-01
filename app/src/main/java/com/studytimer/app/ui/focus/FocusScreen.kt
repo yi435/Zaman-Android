@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -106,6 +107,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -119,6 +121,7 @@ import com.studytimer.app.domain.model.ClockBackgroundStyle
 import com.studytimer.app.domain.model.ClockFontStyle
 import com.studytimer.app.domain.model.computeClockNumeralSizeSp
 import com.studytimer.app.domain.model.resolveEffectiveClockBackground
+import com.studytimer.app.domain.model.resolveFullScreenControlsLayout
 import com.studytimer.app.domain.model.CompletionDraft
 import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.RecoveryNotice
@@ -944,8 +947,12 @@ private fun FullScreenClockView(
     val display = uiState.display
     val appearance = uiState.appearance
     val configuration = LocalConfiguration.current
-    val showActionLabels = configuration.screenWidthDp / configuration.fontScale >= 245
     val shortScreen = configuration.screenHeightDp < 420
+    val controlsLayout = resolveFullScreenControlsLayout(
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+        fontScale = configuration.fontScale,
+    )
 
     var controlsVisible by remember { mutableStateOf(false) }
     var activeChooser by remember { mutableStateOf(FullScreenChooser.NONE) }
@@ -1005,7 +1012,11 @@ private fun FullScreenClockView(
         isFullScreen = true,
         isCompactWidth = isCompactWidth,
     ).let { size ->
-        if (shortScreen && activeChooser != FullScreenChooser.NONE) size.coerceAtMost(48) else size
+        when {
+            shortScreen && activeChooser != FullScreenChooser.NONE -> size.coerceAtMost(48)
+            shortScreen && controlsVisible && configuration.screenHeightDp < 340 -> size.coerceAtMost(76)
+            else -> size
+        }
     }
 
     val clockColor = surfaceSpec.primaryText
@@ -1057,16 +1068,25 @@ private fun FullScreenClockView(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = if (shortScreen) 10.dp else 24.dp),
+                .padding(
+                    horizontal = if (isCompactWidth) 10.dp else 16.dp,
+                    vertical = if (shortScreen) 8.dp else 20.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut()) {
                 FullScreenTopBar(
                     chooser = activeChooser,
+                    keepScreenOn = appearance.keepScreenOnWhileRunning,
+                    accent = accent,
                     isCompactWidth = isCompactWidth,
+                    showLabels = controlsLayout.showTopLabels,
+                    compactBackgroundLabel = controlsLayout.compactTopBackgroundLabel,
+                    horizontalContent = controlsLayout.horizontalActionContent,
                     onToggleChooser = { chooser ->
                         activeChooser = if (activeChooser == chooser) FullScreenChooser.NONE else chooser
                     },
+                    onSetKeepScreenOn = onSetKeepScreenOn,
                     onExit = onExitFullScreen,
                 )
             }
@@ -1160,71 +1180,116 @@ private fun FullScreenClockView(
                         },
                     )
 
-                    FullScreenChooser.NONE -> Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = StudyColors.SurfaceElevated,
-                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    FullScreenChooser.NONE -> {
+                        val status = display.status
+                        val transportLabel = when (status) {
+                            TimerStatus.IDLE -> "Start"
+                            TimerStatus.RUNNING -> "Pause"
+                            TimerStatus.PAUSED -> "Resume"
+                        }
+                        val onTransport = when (status) {
+                            TimerStatus.IDLE -> onStart
+                            TimerStatus.RUNNING -> onPause
+                            TimerStatus.PAUSED -> onResume
+                        }
+                        val hasMultiSessionActions = !isBreakPhase && status != TimerStatus.IDLE
+                        val spreadEqually = hasMultiSessionActions && !controlsLayout.horizontalActionContent
+                        val bottomModifier = if (spreadEqually) {
+                            Modifier.fillMaxWidth().widthIn(max = 420.dp)
+                        } else {
+                            Modifier
+                        }
+                        val itemPadding = if (controlsLayout.horizontalActionContent) {
+                            PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        } else if (isCompactWidth) {
+                            PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        } else {
+                            PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        }
+                        val minActionWidth = when {
+                            controlsLayout.horizontalActionContent -> 72.dp
+                            hasMultiSessionActions -> 48.dp
+                            else -> 88.dp
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = StudyColors.SurfaceElevated,
+                            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                            modifier = bottomModifier,
                         ) {
-                            val keepAwake = appearance.keepScreenOnWhileRunning
-                            Column(
+                            Row(
                                 modifier = Modifier
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(if (keepAwake) StudyColors.FocusAccentDim else Color.Transparent)
-                                    .semantics { contentDescription = "Keep screen on" }
-                                    .toggleable(keepAwake, role = Role.Switch, onValueChange = onSetKeepScreenOn)
-                                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                                    .then(if (spreadEqually) Modifier.fillMaxWidth() else Modifier)
+                                    .padding(
+                                        horizontal = if (isCompactWidth) 5.dp else 6.dp,
+                                        vertical = if (controlsLayout.horizontalActionContent) 4.dp else 6.dp,
+                                    ),
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 4.dp else 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                ClockActionContent("Awake", Icons.Rounded.LightMode, showActionLabels, StudyColors.TextPrimary)
-                            }
+                                val actionModifier = if (spreadEqually) Modifier.weight(1f) else Modifier
 
-                            val status = display.status
-                            val transportLabel = when (status) {
-                                TimerStatus.IDLE -> "Start"
-                                TimerStatus.RUNNING -> "Pause"
-                                TimerStatus.PAUSED -> "Resume"
-                            }
-                            val onTransport = when (status) {
-                                TimerStatus.IDLE -> onStart
-                                TimerStatus.RUNNING -> onPause
-                                TimerStatus.PAUSED -> onResume
-                            }
-                            FullScreenAction(
-                                label = transportLabel,
-                                icon = if (status == TimerStatus.RUNNING) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                onClick = onTransport,
-                                showLabel = showActionLabels,
-                                containerColor = accent,
-                                contentColor = onAccent,
-                            )
-
-                            if (isBreakPhase) {
                                 FullScreenAction(
-                                    label = if (isOpenEndedBreak) "Focus" else "Skip",
-                                    description = if (isOpenEndedBreak) "Back to Focus" else "Skip break",
-                                    icon = Icons.Rounded.SkipNext,
-                                    onClick = onSkipPhase,
-                                    showLabel = showActionLabels,
+                                    label = transportLabel,
+                                    icon = if (status == TimerStatus.RUNNING) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    onClick = onTransport,
+                                    showLabel = controlsLayout.showBottomLabels,
+                                    horizontalContent = controlsLayout.horizontalActionContent,
+                                    containerColor = accent,
+                                    contentColor = onAccent,
+                                    contentPadding = itemPadding,
+                                    minWidth = minActionWidth,
+                                    modifier = actionModifier,
                                 )
-                            } else if (status != TimerStatus.IDLE) {
-                                if (display.phase == TimerPhase.STOPWATCH) {
-                                    FullScreenAction("Break", Icons.Rounded.Coffee, onOpenBreakPicker, showActionLabels)
+
+                                if (isBreakPhase) {
+                                    FullScreenAction(
+                                        label = if (isOpenEndedBreak) "Focus" else "Skip",
+                                        description = if (isOpenEndedBreak) "Back to Focus" else "Skip break",
+                                        icon = Icons.Rounded.SkipNext,
+                                        onClick = onSkipPhase,
+                                        showLabel = controlsLayout.showBottomLabels,
+                                        horizontalContent = controlsLayout.horizontalActionContent,
+                                        contentPadding = itemPadding,
+                                        minWidth = minActionWidth,
+                                        modifier = actionModifier,
+                                    )
+                                } else if (status != TimerStatus.IDLE) {
+                                    if (display.phase == TimerPhase.STOPWATCH) {
+                                        FullScreenAction(
+                                            label = "Break",
+                                            icon = Icons.Rounded.Coffee,
+                                            onClick = onOpenBreakPicker,
+                                            showLabel = controlsLayout.showBottomLabels,
+                                            horizontalContent = controlsLayout.horizontalActionContent,
+                                            contentPadding = itemPadding,
+                                            minWidth = minActionWidth,
+                                            modifier = actionModifier,
+                                        )
+                                    }
+                                    FullScreenAction(
+                                        label = "Finish",
+                                        icon = Icons.Rounded.Stop,
+                                        onClick = onFinishEarly,
+                                        showLabel = controlsLayout.showBottomLabels,
+                                        horizontalContent = controlsLayout.horizontalActionContent,
+                                        contentPadding = itemPadding,
+                                        minWidth = minActionWidth,
+                                        modifier = actionModifier,
+                                    )
+                                    FullScreenAction(
+                                        label = "Save",
+                                        description = "Finish and save",
+                                        icon = Icons.Rounded.Save,
+                                        onClick = onFinishAndSave,
+                                        showLabel = controlsLayout.showBottomLabels,
+                                        horizontalContent = controlsLayout.horizontalActionContent,
+                                        contentPadding = itemPadding,
+                                        minWidth = minActionWidth,
+                                        modifier = actionModifier,
+                                    )
                                 }
-                                FullScreenAction("Finish", Icons.Rounded.Stop, onFinishEarly, showActionLabels)
-                                FullScreenAction(
-                                    label = "Save",
-                                    description = "Finish and save",
-                                    icon = Icons.Rounded.Save,
-                                    onClick = onFinishAndSave,
-                                    showLabel = showActionLabels,
-                                )
                             }
                         }
                     }
@@ -1237,27 +1302,67 @@ private fun FullScreenClockView(
 @Composable
 private fun FullScreenTopBar(
     chooser: FullScreenChooser,
+    keepScreenOn: Boolean,
+    accent: Color,
     isCompactWidth: Boolean,
+    showLabels: Boolean,
+    compactBackgroundLabel: Boolean,
+    horizontalContent: Boolean,
     onToggleChooser: (FullScreenChooser) -> Unit,
+    onSetKeepScreenOn: (Boolean) -> Unit,
     onExit: () -> Unit,
 ) {
+    val topPadding = if (horizontalContent) {
+        PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+    } else if (isCompactWidth) {
+        PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+    } else {
+        PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 4.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             FullScreenAction(
                 label = "Font",
                 icon = Icons.Rounded.TextFields,
                 onClick = { onToggleChooser(FullScreenChooser.FONT) },
+                showLabel = showLabels,
+                horizontalContent = horizontalContent,
                 containerColor = if (chooser == FullScreenChooser.FONT) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+                border = BorderStroke(
+                    width = if (chooser == FullScreenChooser.FONT) 1.5.dp else 1.dp,
+                    color = if (chooser == FullScreenChooser.FONT) accent else StudyColors.BorderSubtle,
+                ),
+                contentPadding = topPadding,
             )
             FullScreenAction(
-                label = if (isCompactWidth) "Bg" else "Background",
+                label = if (compactBackgroundLabel) "Bg" else "Background",
                 description = "Background",
                 icon = Icons.Rounded.Contrast,
                 onClick = { onToggleChooser(FullScreenChooser.BACKGROUND) },
+                showLabel = showLabels,
+                horizontalContent = horizontalContent,
                 containerColor = if (chooser == FullScreenChooser.BACKGROUND) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated,
+                border = BorderStroke(
+                    width = if (chooser == FullScreenChooser.BACKGROUND) 1.5.dp else 1.dp,
+                    color = if (chooser == FullScreenChooser.BACKGROUND) accent else StudyColors.BorderSubtle,
+                ),
+                contentPadding = topPadding,
+            )
+            FullScreenAwakeToggle(
+                keepScreenOn = keepScreenOn,
+                accent = accent,
+                showLabel = showLabels,
+                horizontalContent = horizontalContent,
+                contentPadding = topPadding,
+                onToggle = onSetKeepScreenOn,
             )
         }
         FullScreenAction(
@@ -1265,8 +1370,124 @@ private fun FullScreenTopBar(
             description = "Exit full-screen clock",
             icon = Icons.Rounded.FullscreenExit,
             onClick = onExit,
+            showLabel = showLabels,
+            horizontalContent = horizontalContent,
             containerColor = StudyColors.SurfaceElevated,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+            contentPadding = topPadding,
         )
+    }
+}
+
+@Composable
+private fun FullScreenAwakeToggle(
+    keepScreenOn: Boolean,
+    accent: Color,
+    showLabel: Boolean,
+    horizontalContent: Boolean,
+    contentPadding: PaddingValues,
+    onToggle: (Boolean) -> Unit,
+) {
+    val containerColor = if (keepScreenOn) StudyColors.FocusAccentDim else StudyColors.SurfaceElevated
+    val border = BorderStroke(
+        width = if (keepScreenOn) 1.5.dp else 1.dp,
+        color = if (keepScreenOn) accent else StudyColors.BorderSubtle,
+    )
+    val contentColor = if (keepScreenOn) StudyColors.TextPrimary else StudyColors.TextSecondary
+    val iconTint = if (keepScreenOn) accent else StudyColors.TextSecondary
+    val statusText = if (keepScreenOn) "Awake On" else "Awake Off"
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        border = border,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .semantics {
+                contentDescription = "Keep screen awake"
+                stateDescription = if (keepScreenOn) "On" else "Off"
+            }
+            .toggleable(
+                value = keepScreenOn,
+                role = Role.Switch,
+                onValueChange = onToggle,
+            ),
+    ) {
+        if (horizontalContent) {
+            Row(
+                modifier = Modifier.padding(contentPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = if (keepScreenOn) Icons.Rounded.LightMode else Icons.Rounded.Bedtime,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+                if (keepScreenOn) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                if (showLabel) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (keepScreenOn) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = contentColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clearAndSetSemantics { },
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(
+                        imageVector = if (keepScreenOn) Icons.Rounded.LightMode else Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    if (keepScreenOn) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+                if (showLabel) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (keepScreenOn) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = contentColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clearAndSetSemantics { },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1276,24 +1497,40 @@ private fun FullScreenAction(
     icon: ImageVector,
     onClick: () -> Unit,
     showLabel: Boolean = true,
+    horizontalContent: Boolean = false,
     description: String = label,
     containerColor: Color = Color.Transparent,
     contentColor: Color = StudyColors.TextPrimary,
+    border: BorderStroke? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    minWidth: androidx.compose.ui.unit.Dp = 48.dp,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = containerColor,
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        border = border,
+        modifier = modifier
+            .sizeIn(minWidth = minWidth, minHeight = 48.dp)
             .semantics { contentDescription = description },
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            ClockActionContent(label, icon, showLabel, contentColor)
+        if (horizontalContent) {
+            Row(
+                modifier = Modifier.padding(contentPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                ClockActionContent(label, icon, showLabel, contentColor)
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ClockActionContent(label, icon, showLabel, contentColor)
+            }
         }
     }
 }
@@ -1307,6 +1544,8 @@ private fun ClockActionContent(label: String, icon: ImageVector, showLabel: Bool
             style = MaterialTheme.typography.labelSmall,
             color = color,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics { },
         )
     }

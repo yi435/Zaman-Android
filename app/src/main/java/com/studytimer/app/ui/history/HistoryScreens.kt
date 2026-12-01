@@ -78,6 +78,7 @@ import com.studytimer.app.data.repository.GoalMutationResult
 import com.studytimer.app.data.repository.SessionMutationResult
 import com.studytimer.app.domain.goals.DailyStudyTargetProgress
 import com.studytimer.app.domain.goals.DailyTargetValidationResult
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.stats.StatsRange
 import com.studytimer.app.domain.goals.GoalDurationPreset
 import com.studytimer.app.domain.goals.GoalDurationUnit
@@ -220,6 +221,7 @@ fun StatsOverviewScreen(
         item(key = "range_selector") {
             StatsRangeSelector(
                 selectedRange = uiState.selectedRange,
+                periodMode = uiState.statsPeriodMode,
                 onSelectRange = onSelectRange,
             )
         }
@@ -234,7 +236,10 @@ fun StatsOverviewScreen(
         val dailyTarget = uiState.dailyTargetProgress
         if (uiState.selectedRange == StatsRange.TODAY && dailyTarget != null) {
             item(key = "daily_target") {
-                DailyStudyTargetReadout(dailyTarget)
+                DailyStudyTargetReadout(
+                    progress = dailyTarget,
+                    clarifyToday = uiState.statsPeriodMode == StatsPeriodMode.ROLLING,
+                )
             }
         }
 
@@ -245,7 +250,7 @@ fun StatsOverviewScreen(
         item(key = "subject_breakdown") {
             SubjectBreakdownCard(
                 items = uiState.stats.subjectBreakdown,
-                rangeLabel = uiState.selectedRange.label,
+                rangeLabel = uiState.stats.rangeLabel,
             )
         }
 
@@ -266,6 +271,7 @@ fun StatsOverviewScreen(
             }
         }
 
+        val rangeRecentSessions = uiState.stats.recentSessions
         if (uiState.sessions.isEmpty()) {
             item(key = "empty_recent") {
                 EmptyStateCard(
@@ -275,8 +281,17 @@ fun StatsOverviewScreen(
                     onAction = { showManualEntry = true },
                 )
             }
+        } else if (rangeRecentSessions.isEmpty()) {
+            item(key = "empty_recent_range") {
+                EmptyStateCard(
+                    title = "No sessions in ${uiState.stats.rangeLabel}",
+                    message = "Switch the range above or view all saved sessions in History.",
+                    actionLabel = "See all",
+                    onAction = onOpenHistory,
+                )
+            }
         } else {
-            items(uiState.sessions.take(3), key = { it.id }) { session ->
+            items(rangeRecentSessions.take(3), key = { it.id }) { session ->
                 SessionHistoryCard(
                     session = session,
                     subject = session.subjectId?.let { uiState.subjectsById[it] },
@@ -2217,16 +2232,20 @@ private fun StudyGoalEditorForm(
 }
 
 @Composable
-private fun DailyStudyTargetReadout(progress: DailyStudyTargetProgress) {
+private fun DailyStudyTargetReadout(
+    progress: DailyStudyTargetProgress,
+    clarifyToday: Boolean = false,
+) {
     val targetLabel = formatReadableDuration(progress.targetMinutes.toLong() * 60_000L)
     val doneLabel = formatReadableDuration(progress.completedDurationMs)
     val statusColor = if (progress.isReached) StudyColors.BreakAccent else StudyColors.FocusAccent
+    val prefix = if (clarifyToday) "Today's daily target" else "Daily target"
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = if (progress.isReached) {
-                "Daily target reached · $doneLabel / $targetLabel"
+                "$prefix reached · $doneLabel / $targetLabel"
             } else {
-                "Daily target · $doneLabel / $targetLabel"
+                "$prefix · $doneLabel / $targetLabel"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = StudyColors.TextPrimary,

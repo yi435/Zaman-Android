@@ -19,6 +19,7 @@ import com.studytimer.app.domain.model.AppearanceSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.ThemeMode
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +44,7 @@ data class SettingsUiState(
     val preferences: TimerPreferencesSnapshot = TimerPreferencesSnapshot(),
     val appearance: AppearanceSettings = AppearanceSettings(),
     val alertSettings: AlertSettings = AlertSettings(),
+    val statsPeriodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     val isImportingSound: Boolean = false,
     val soundImportStatus: DataOperationStatus = DataOperationStatus.Idle,
     val isDataOperationRunning: Boolean = false,
@@ -82,12 +84,14 @@ class SettingsViewModel(
         timerRepository.preferencesSnapshotFlow,
         timerRepository.appearanceSettingsFlow,
         timerRepository.alertSettingsFlow,
+        timerRepository.statsPeriodModeFlow,
         opsFlow,
-    ) { prefs, appearance, alerts, ops ->
+    ) { prefs, appearance, alerts, statsPeriodMode, ops ->
         SettingsUiState(
             preferences = prefs,
             appearance = appearance,
             alertSettings = alerts,
+            statsPeriodMode = statsPeriodMode,
             isImportingSound = ops.soundRunning,
             soundImportStatus = ops.soundStatus,
             isDataOperationRunning = ops.dataRunning,
@@ -136,6 +140,12 @@ class SettingsViewModel(
     fun setQuickPause(enabled: Boolean) {
         viewModelScope.launch {
             timerRepository.setQuickPause(enabled)
+        }
+    }
+
+    fun setStatsPeriodMode(mode: StatsPeriodMode) {
+        viewModelScope.launch {
+            timerRepository.setStatsPeriodMode(mode)
         }
     }
 
@@ -191,8 +201,13 @@ class SettingsViewModel(
                                     CustomSoundStorage.deleteSoundFile(appContext, previousFileName)
                                 }
                             }
+                            val wasReplacing = !previousFileName.isNullOrBlank()
                             soundImportStatusFlow.value = DataOperationStatus.Success(
-                                "Imported \"${result.displayName}\" for completion alerts."
+                                if (wasReplacing) {
+                                    "Replaced imported sound with \"${result.displayName}\"."
+                                } else {
+                                    "Imported \"${result.displayName}\" for completion alerts."
+                                }
                             )
                             onImported(result.fileName)
                         }
@@ -219,6 +234,7 @@ class SettingsViewModel(
                 CustomSoundStorage.soundOpMutex.withLock {
                     val current = timerRepository.currentAlertSettings()
                     val previousFileName = current.customSoundFileName
+                    val previousDisplayName = current.customSoundDisplayName?.takeIf { it.isNotBlank() }
                     val previousRevision = current.customSoundRevision
                     timerRepository.clearCustomCompletionSound(previousRevision = previousRevision)
                     if (!previousFileName.isNullOrBlank()) {
@@ -226,7 +242,13 @@ class SettingsViewModel(
                             CustomSoundStorage.deleteSoundFile(appContext, previousFileName)
                         }
                     }
-                    soundImportStatusFlow.value = DataOperationStatus.Info("Removed imported sound.")
+                    soundImportStatusFlow.value = DataOperationStatus.Info(
+                        if (previousDisplayName != null) {
+                            "Removed \"$previousDisplayName\"."
+                        } else {
+                            "Removed imported sound."
+                        }
+                    )
                 }
             } catch (t: Throwable) {
                 val msg = t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to remove imported sound."

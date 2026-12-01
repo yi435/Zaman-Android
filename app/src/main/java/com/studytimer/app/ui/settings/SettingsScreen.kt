@@ -68,6 +68,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +82,7 @@ import com.studytimer.app.data.os.AlertSoundPreviewPlayer
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.ThemeMode
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.ui.theme.StudyColors
 import com.studytimer.app.ui.theme.accentPreviewColor
 
@@ -132,6 +135,7 @@ fun SettingsScreen(
     onSetPipOnHomeFromFullScreen: (Boolean) -> Unit,
     onSetStartInFullScreen: (Boolean) -> Unit,
     onSetQuickPause: (Boolean) -> Unit,
+    onSetStatsPeriodMode: (StatsPeriodMode) -> Unit,
     onSetCompletionSound: (CompletionSound) -> Unit,
     onSetCompletionVibration: (Boolean) -> Unit,
     onImportCustomSound: (Context, Uri, (String) -> Unit) -> Unit,
@@ -197,6 +201,7 @@ fun SettingsScreen(
     }
 
     var showEraseAllDialog by remember { mutableStateOf(false) }
+    var showRemoveSoundDialog by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAvailability = evaluateNotificationAvailability(context)
@@ -432,12 +437,86 @@ fun SettingsScreen(
                     }
                 }
 
-                // Local sound import row (uses Android picker OpenDocument; no broad storage permissions)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                val importedSoundName = alerts.customSoundDisplayName?.takeIf { it.isNotBlank() } ?: "Custom sound"
+                if (alerts.hasCustomSound) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = StudyColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AudioFile,
+                                    contentDescription = null,
+                                    tint = StudyColors.FocusAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = importedSoundName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = StudyColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Text(
+                                text = "Stored privately in Zaman. Choosing another file replaces this sound.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = StudyColors.TextSecondary,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        soundPickerLauncher.launch(arrayOf("audio/*"))
+                                    },
+                                    enabled = !uiState.isImportingSound,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = if (uiState.isImportingSound) "Importing…" else "Replace Sound",
+                                        maxLines = 1,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { showRemoveSoundDialog = true },
+                                    enabled = !uiState.isImportingSound,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .semantics { contentDescription = "Remove $importedSoundName" },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = StudyColors.DangerAccent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Remove $importedSoundName",
+                                        color = StudyColors.DangerAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
                     OutlinedButton(
                         onClick = {
                             soundPickerLauncher.launch(arrayOf("audio/*"))
@@ -452,39 +531,8 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            if (uiState.isImportingSound) "Importing…"
-                            else if (alerts.hasCustomSound) "Change Local Sound"
-                            else "Import Local Sound"
-                        )
+                        Text(if (uiState.isImportingSound) "Importing…" else "Import Local Sound")
                     }
-                    if (alerts.hasCustomSound) {
-                        TextButton(
-                            onClick = {
-                                previewPlayer.stop()
-                                previewError = null
-                                onRemoveCustomSound(context)
-                            },
-                            enabled = !uiState.isImportingSound,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = StudyColors.DangerAccent,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Remove", color = StudyColors.DangerAccent)
-                        }
-                    }
-                }
-
-                if (alerts.hasCustomSound && !alerts.customSoundDisplayName.isNullOrBlank()) {
-                    Text(
-                        text = "Imported: ${alerts.customSoundDisplayName} (stored privately in Zaman)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.TextSecondary,
-                    )
                 }
 
                 previewError?.let { err ->
@@ -518,7 +566,7 @@ fun SettingsScreen(
 
                 SettingsToggleRow(
                     title = "Vibrate on completion",
-                    subtitle = "Uses dedicated Android notification channels so system overrides stay intact.",
+                    subtitle = null,
                     checked = alerts.vibrationEnabled,
                     onCheckedChange = onSetCompletionVibration,
                 )
@@ -622,7 +670,56 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Direct Portable Backup, Restore & Erase controls
+        // 5. Stats period window preference (Calendar default vs Rolling windows ending now)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = StudyColors.Surface,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Stats Periods",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudyColors.TextPrimary,
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    StatsPeriodMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = uiState.statsPeriodMode == mode,
+                            onClick = { onSetStatsPeriodMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = StatsPeriodMode.entries.size,
+                            ),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = StudyColors.FocusAccentDim,
+                                activeContentColor = StudyColors.TextPrimary,
+                                inactiveContainerColor = StudyColors.SurfaceElevated,
+                                inactiveContentColor = StudyColors.TextSecondary,
+                                activeBorderColor = StudyColors.FocusAccent,
+                                inactiveBorderColor = StudyColors.BorderSubtle,
+                            ),
+                        ) {
+                            Text(mode.label, maxLines = 1)
+                        }
+                    }
+                }
+                Text(
+                    text = when (uiState.statsPeriodMode) {
+                        StatsPeriodMode.CALENDAR -> "Calendar periods: Today, This week (Mon–Sun), and This month."
+                        StatsPeriodMode.ROLLING -> "Rolling windows ending now: Last 24 hours, Last 7 days, and Last 30 days."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                )
+            }
+        }
+
+        // 6. Direct Portable Backup, Restore & Erase controls
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -783,6 +880,55 @@ fun SettingsScreen(
         )
     }
 
+    if (showRemoveSoundDialog && alerts.hasCustomSound) {
+        val importedSoundName = alerts.customSoundDisplayName?.takeIf { it.isNotBlank() } ?: "Custom sound"
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isImportingSound) showRemoveSoundDialog = false
+            },
+            containerColor = StudyColors.SurfaceElevated,
+            title = {
+                Text(
+                    "Remove \"$importedSoundName\"?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = StudyColors.TextPrimary,
+                )
+            },
+            text = {
+                Text(
+                    "This removes \"$importedSoundName\" from Zaman. If it is selected, completion alerts will switch back to Default.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StudyColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRemoveSoundDialog = false
+                        previewPlayer.stop()
+                        previewError = null
+                        onRemoveCustomSound(context)
+                    },
+                    enabled = !uiState.isImportingSound,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudyColors.DangerAccent,
+                        contentColor = StudyColors.TextPrimary,
+                    ),
+                ) {
+                    Text("Remove", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRemoveSoundDialog = false },
+                    enabled = !uiState.isImportingSound,
+                ) {
+                    Text("Cancel", color = StudyColors.TextSecondary)
+                }
+            },
+        )
+    }
+
     if (showEraseAllDialog) {
         AlertDialog(
             onDismissRequest = {
@@ -833,7 +979,7 @@ fun SettingsScreen(
 @Composable
 private fun SettingsToggleRow(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -851,7 +997,9 @@ private fun SettingsToggleRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = StudyColors.TextPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextSecondary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = StudyColors.TextSecondary)
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null)

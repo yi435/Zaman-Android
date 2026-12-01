@@ -18,6 +18,7 @@ import com.studytimer.app.domain.model.ThemeMode
 import com.studytimer.app.domain.model.TimerConfig
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPreferencesSnapshot
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,10 +60,19 @@ class ZamanBackupCodecTest {
         assertTrue(parsed.backup.sessions.isEmpty())
         assertTrue(parsed.backup.goals.isEmpty())
         assertNotNull(parsed.backup.settings)
+        assertEquals(StatsPeriodMode.CALENDAR, parsed.backup.settings!!.statsPeriodMode)
         assertFalse(parsed.backup.settings!!.appearance.quickPauseEnabled)
-        val oldV2Json = encoded.jsonContent.replace(",\n      \"quickPauseEnabled\": false", "")
+        val oldV2Json = encoded.jsonContent
+            .replace(",\n      \"quickPauseEnabled\": false", "")
+            .replace("    \"statsPeriodMode\": \"CALENDAR\",\n", "")
         val oldV2 = ZamanBackupCodec.parseAndValidate(oldV2Json) as BackupParseResult.Valid
         assertFalse(oldV2.backup.settings!!.appearance.quickPauseEnabled)
+        assertEquals(StatsPeriodMode.CALENDAR, oldV2.backup.settings!!.statsPeriodMode)
+        val unknownModeJson = encoded.jsonContent.replace("\"statsPeriodMode\": \"CALENDAR\"", "\"statsPeriodMode\": \"FUTURE_MODE\"")
+        val unknownMode = ZamanBackupCodec.parseAndValidate(unknownModeJson) as BackupParseResult.Valid
+        assertEquals(StatsPeriodMode.CALENDAR, unknownMode.backup.settings!!.statsPeriodMode)
+        val invalidTypeJson = encoded.jsonContent.replace("\"statsPeriodMode\": \"CALENDAR\"", "\"statsPeriodMode\": 123")
+        assertTrue(ZamanBackupCodec.parseAndValidate(invalidTypeJson) is BackupParseResult.Invalid)
         assertNull(parsed.backup.media.clockPhotoBytes)
         assertNull(parsed.backup.media.customSound)
     }
@@ -172,6 +182,7 @@ class ZamanBackupCodecTest {
             appearance = appearance,
             alerts = alerts,
             lastSelectedSubjectId = "sub-2",
+            statsPeriodMode = StatsPeriodMode.ROLLING,
             media = PortableBackupMedia(
                 clockPhotoBytes = fakePhoto,
                 customSound = PortableCustomSound(
@@ -209,6 +220,7 @@ class ZamanBackupCodecTest {
         assertEquals(prefs.countdownPresets, s.countdownPresets)
         assertEquals("c-1", s.activeCountdownPresetId)
         assertEquals("sub-2", s.lastSelectedSubjectId)
+        assertEquals(StatsPeriodMode.ROLLING, s.statsPeriodMode)
         assertEquals(ThemeMode.LIGHT, s.appearance.themeMode)
         assertEquals(AccentPalette.SAGE, s.appearance.accentPalette)
         assertTrue(s.appearance.keepScreenOnWhileRunning)

@@ -19,7 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -31,6 +33,8 @@ import com.studytimer.app.data.repository.TimerRepository
 import com.studytimer.app.domain.companion.StudyCompanionProvider
 import com.studytimer.app.domain.model.shouldEnterFullScreenOnExplicitStart
 import com.studytimer.app.domain.learning.WeeklyGoalProgressCalculator
+import com.studytimer.app.domain.stats.StatsPeriodMode
+import kotlinx.coroutines.delay
 import com.studytimer.app.ui.companion.CompanionScreen
 import com.studytimer.app.ui.companion.CompanionViewModel
 import com.studytimer.app.ui.focus.FocusScreen
@@ -213,6 +217,20 @@ fun StudyTimerApp(
             }
 
             composable(AppDestination.STATISTICS.route) {
+                val statsLifecycleOwner = LocalLifecycleOwner.current
+                LaunchedEffect(statsLifecycleOwner, historyUiState.statsPeriodMode) {
+                    statsLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        historyViewModel.refreshClockContext()
+                        if (historyUiState.statsPeriodMode == StatsPeriodMode.ROLLING) {
+                            while (true) {
+                                val nowMs = timerRepository.clockProvider.sample().wallClockMs
+                                val delayMs = (60_000L - (nowMs % 60_000L)).coerceIn(1_000L, 60_000L)
+                                delay(delayMs)
+                                historyViewModel.refreshClockContext()
+                            }
+                        }
+                    }
+                }
                 StatsOverviewScreen(
                     uiState = historyUiState,
                     onSelectRange = historyViewModel::selectRange,
@@ -268,6 +286,7 @@ fun StudyTimerApp(
                     onSetPipOnHomeFromFullScreen = settingsViewModel::setPipOnHomeFromFullScreen,
                     onSetStartInFullScreen = settingsViewModel::setStartInFullScreen,
                     onSetQuickPause = settingsViewModel::setQuickPause,
+                    onSetStatsPeriodMode = settingsViewModel::setStatsPeriodMode,
                     onSetCompletionSound = settingsViewModel::setCompletionSound,
                     onSetCompletionVibration = settingsViewModel::setCompletionVibration,
                     onImportCustomSound = settingsViewModel::importCustomSound,

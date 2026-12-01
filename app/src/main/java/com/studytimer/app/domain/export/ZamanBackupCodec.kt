@@ -3,6 +3,7 @@ package com.studytimer.app.domain.export
 import com.studytimer.app.domain.goals.GoalDurationUnit
 import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.DailyStudyTargetCalculator
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.AlertSettings
@@ -50,6 +51,7 @@ data class PortableBackupSettings(
     val activeCountdownPresetId: String?,
     val lastSelectedSubjectId: String?,
     val dailyStudyTargetMinutes: Int? = null,
+    val statsPeriodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     val appearance: AppearanceSettings,
     val alerts: AlertSettings,
 )
@@ -63,6 +65,7 @@ data class ZamanBackupPayload(
     val alerts: AlertSettings,
     val lastSelectedSubjectId: String?,
     val dailyStudyTargetMinutes: Int? = null,
+    val statsPeriodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     val media: PortableBackupMedia = PortableBackupMedia(),
 )
 
@@ -291,6 +294,7 @@ object ZamanBackupCodec {
         sb.append("    \"activeCountdownPresetId\": ").append(jsonNullableString(payload.preferences.activeCountdownPresetId)).append(",\n")
         sb.append("    \"lastSelectedSubjectId\": ").append(jsonNullableString(validLastSubjectId)).append(",\n")
         sb.append("    \"dailyStudyTargetMinutes\": ").append(payload.dailyStudyTargetMinutes?.toString() ?: "null").append(",\n")
+        sb.append("    \"statsPeriodMode\": ").append(jsonString(payload.statsPeriodMode.name)).append(",\n")
 
         val app = payload.appearance
         sb.append("    \"appearance\": {\n")
@@ -763,6 +767,12 @@ object ZamanBackupCodec {
             }
             mins
         }
+        val statsPeriodModeRaw = sObj.fields["statsPeriodMode"]
+        val statsPeriodMode: StatsPeriodMode = when (statsPeriodModeRaw) {
+            null, is JsonValue.Null -> StatsPeriodMode.CALENDAR
+            is JsonValue.Str -> StatsPeriodMode.fromStored(statsPeriodModeRaw.value)
+            else -> return SettingsParseResult.Err("Invalid settings.statsPeriodMode.")
+        }
 
         // Appearance (safe fallback if CUSTOM_PHOTO is selected without embedded photo bytes)
         val appObj = sObj.fields["appearance"] as? JsonValue.Obj
@@ -820,6 +830,7 @@ object ZamanBackupCodec {
                 activeCountdownPresetId = activeCdId,
                 lastSelectedSubjectId = lastSubjectId,
                 dailyStudyTargetMinutes = dailyTargetMinutes,
+                statsPeriodMode = statsPeriodMode,
                 appearance = appearance,
                 alerts = alerts,
             )

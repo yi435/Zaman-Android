@@ -19,6 +19,7 @@ import com.studytimer.app.domain.learning.WeeklyGoalProgress
 import com.studytimer.app.domain.learning.WeeklyGoalProgressCalculator
 import com.studytimer.app.domain.model.StudySession
 import com.studytimer.app.domain.model.Subject
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.stats.StatsRange
 import com.studytimer.app.domain.stats.StudyStatisticsCalculator
 import com.studytimer.app.domain.stats.StudyStatisticsSnapshot
@@ -41,12 +42,14 @@ data class HistoryUiState(
     val subjectsById: Map<String, Subject> = emptyMap(),
     val lastSelectedSubjectId: String? = null,
     val selectedRange: StatsRange = StatsRange.THIS_WEEK,
+    val statsPeriodMode: StatsPeriodMode = StatsPeriodMode.CALENDAR,
     val stats: StudyStatisticsSnapshot = StudyStatisticsCalculator.calculate(
         sessions = emptyList(),
         subjects = emptyList(),
         range = StatsRange.THIS_WEEK,
         nowWallMs = System.currentTimeMillis(),
         zoneId = ZoneId.systemDefault(),
+        periodMode = StatsPeriodMode.CALENDAR,
     ),
     val subjectGoals: List<SubjectStudyGoalProgress> = emptyList(),
     val dailyStudyTargetMinutes: Int? = null,
@@ -65,6 +68,7 @@ class HistoryViewModel(
     private data class GoalsRangeContext(
         val goals: List<SubjectStudyGoal>,
         val dailyTargetMinutes: Int?,
+        val statsPeriodMode: StatsPeriodMode,
         val range: StatsRange,
         val clockCtx: ClockContext,
     )
@@ -72,10 +76,11 @@ class HistoryViewModel(
     private val goalsAndRangeFlow = combine(
         repository.subjectGoalsFlow,
         repository.dailyStudyTargetMinutesFlow,
+        repository.statsPeriodModeFlow,
         selectedRangeFlow,
         clockContextFlow,
-    ) { goals, dailyTarget, range, clockCtx ->
-        GoalsRangeContext(goals, dailyTarget, range, clockCtx)
+    ) { goals, dailyTarget, periodMode, range, clockCtx ->
+        GoalsRangeContext(goals, dailyTarget, periodMode, range, clockCtx)
     }
 
     val uiState: StateFlow<HistoryUiState> = combine(
@@ -86,8 +91,9 @@ class HistoryViewModel(
     ) { sessions, subjects, lastSubjectId, ctx ->
         val goals: List<SubjectStudyGoal> = ctx.goals
         val dailyTargetMinutes: Int? = ctx.dailyTargetMinutes
+        val periodMode: StatsPeriodMode = ctx.statsPeriodMode
         val range: StatsRange = ctx.range
-        val clockCtx: ClockContext = ctx.clockCtx
+        val clockCtx: ClockContext = currentClockContext()
 
         val stats = StudyStatisticsCalculator.calculate(
             sessions = sessions,
@@ -95,6 +101,7 @@ class HistoryViewModel(
             range = range,
             nowWallMs = clockCtx.wallClockMs,
             zoneId = clockCtx.zoneId,
+            periodMode = periodMode,
         )
         val evaluatedGoals = SubjectStudyGoalCalculator.evaluate(
             goals = goals,
@@ -121,6 +128,7 @@ class HistoryViewModel(
             subjectsById = subjects.associateBy { it.id },
             lastSelectedSubjectId = lastSubjectId,
             selectedRange = range,
+            statsPeriodMode = periodMode,
             stats = stats,
             subjectGoals = evaluatedGoals,
             dailyStudyTargetMinutes = dailyTargetMinutes,

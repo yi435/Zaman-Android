@@ -16,6 +16,7 @@ import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.StudySession
 import com.studytimer.app.domain.model.Subject
 import com.studytimer.app.domain.model.TimerMode
+import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.validation.SessionValidationResult
 import com.studytimer.app.domain.validation.StudyDataValidator
 import com.studytimer.app.domain.validation.SubjectValidationResult
@@ -65,6 +66,8 @@ class StudyHistoryRepository(
     val subjectGoalsFlow: Flow<List<SubjectStudyGoal>> = preferences.subjectGoalsFlow
 
     val dailyStudyTargetMinutesFlow: Flow<Int?> = preferences.dailyStudyTargetMinutesFlow
+
+    val statsPeriodModeFlow: Flow<StatsPeriodMode> = preferences.statsPeriodModeFlow
 
     suspend fun setDailyStudyTargetMinutes(minutes: Int?) {
         preferences.setDailyStudyTargetMinutes(minutes)
