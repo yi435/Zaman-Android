@@ -1,6 +1,6 @@
 # Licensing audit
 
-**5 December 2026 · Zaman 0.1.0-rc.1 (code 2).** The tagged source has no project license. The 143 external release dependency coordinates resolve to permissive licenses. The release decision still needs a grant for Zaman's own work and evidence for the launcher artwork and both alert sounds.
+**5 December 2026 · Zaman 0.1.0 preparation (code 3).** The dependency audit covers the 143 external release coordinates from the RC. The stable preparation uses the same dependencies. We recovered the original generator for both alert sounds. The overall project grant awaits the owner's decision. The supplied launcher artwork still needs rights evidence.
 
 ## License decision for the owner
 
@@ -8,7 +8,7 @@
 
 **MIT** also permits modification, commercial use and redistribution. It is shorter and requires retaining the copyright and permission notice. It has no express patent grant. Both licenses disclaim warranties and allow downstream proprietary derivatives. The choice concerns the owner's work. Third-party copyrights, font license terms and applicable notices travel with those components under either choice. [MIT text](https://opensource.org/license/mit)
 
-If approved, add the official text under root `LICENSE`, record the copyright holder and scope, and set the matching SPDX ID in the F-Droid metadata. Confirm logo and sound rights separately. A third-party license included with the APK does not grant rights to Zaman's original code.
+A reviewable patch creates the root `LICENSE` with the official unmodified Apache-2.0 text. Inspect it with `git apply --check docs/proposed-root-license.patch`. After explicit owner approval, apply it, state in the README that it covers the original code, project-generated tones and other project-owned materials, and retain all third-party licenses. The proposed SPDX field in the disabled F-Droid draft takes effect for submission only when that grant exists at its source pin. [Proposed root LICENSE](docs/proposed-root-license.patch)
 
 ## Libraries and build tools
 
@@ -30,12 +30,29 @@ The release runtime graph was resolved from the tag and checked against its Mave
 | Comfortaa 3.105, regular and semibold | Copyright of the Comfortaa project authors, OFL-1.1, reserved font name Comfortaa. |
 | Liberation Mono 2.1.5, regular and bold | Copyright notices for Google and Red Hat, OFL-1.1, reserved names listed in the supplied license. |
 | STIX Two Text 2.13 b171, regular, medium and semibold | Copyright of the STIX Fonts Project Authors, OFL-1.1. Preserve the supplied reserved-name and trademark notices. |
-| `bell_soft.wav` and `chime_gentle.wav` | Two mono, 16-bit, 22,050 Hz PCM files, introduced in `5b089e4`. There is no author credit, license or generation script in the tracked source. Their sounds alone cannot establish who owns them. Record who made them and under what terms others may redistribute them, or substitute cleared assets before shipping. |
-| Launcher foreground and 512 × 512 listing icon | The foreground entered Git in `4af36f9` as supplied stopwatch artwork. The listing icon uses the same foreground and app background. Document the original creator/source and permission to redistribute and adapt it, or substitute cleared artwork before shipping. |
+| `bell_soft.wav` and `chime_gentle.wav` | The original project command from 29 November 2026 at 03:17 UTC synthesizes both mono, 16-bit, 22,050 Hz files from sine waves and envelopes using Python's standard library. A replay produced byte-identical files. They need no third-party samples or recording license. Include them in the proposed grant for original project material. [Recovered generator](docs/assets/generate_alert_tones.py) |
 | Three phone screenshots | The repository screenshots show Zaman's timer, clock and example study data. Their Fastlane copies match byte-for-byte. They show no imported photo or personal notes. Include the project's permission to redistribute the screenshots with the public listing. |
 | Built-in clock backgrounds and system sounds | Preset backgrounds are drawn by the app. The system alert choice refers to Android's sound. Photos and sounds imported by users stay outside the distributed APK. |
 
 All nine font files match installed Fedora font distribution files byte-for-byte. Their OpenType name tables identify the authors and OFL-1.1 but contain abbreviated licensing text. Full copyright notices and OFL terms are retained in the repository. [Font notices](LICENSES) · [SIL Open Font License](https://openfontlicense.org/open-font-license-official-text/)
+
+### Reproduce the sound evidence
+
+Run the recovered synthesis in an empty temporary directory and compare to the exact files shipped in the Android resources. The generator accepts the output directory as its only argument.
+
+```sh
+tone_dir=$(mktemp -d)
+python3 docs/assets/generate_alert_tones.py "$tone_dir"
+cmp "$tone_dir/bell_soft.wav" app/src/main/res/raw/bell_soft.wav
+cmp "$tone_dir/chime_gentle.wav" app/src/main/res/raw/chime_gentle.wav
+```
+
+| Asset | SHA-256 |
+| --- | --- |
+| Soft bell | `d3af2c1556f3ec5f844950c600e19496d77e5b78838186f67c916b28f8b9465a` |
+| Gentle chime | `ff6a5b0cb8d141a889e22e38ed7db5c35ca0db10ddf9ba4ff7bdbfc575e2a361` |
+
+**Artwork fallback.** If the owner cannot clear the supplied image, a concrete option is the Material Design **Timer** glyph, with its upstream Apache-2.0 attribution retained. Adapt it for the launcher and generate the store icon from the same cleared source. The existing launcher remains in place pending the owner's choice. Before publishing existing Git history or old release downloads, resolve rights to the copies those revisions still distribute. [Upstream glyph](https://github.com/google/material-design-icons/blob/4.0.0/src/image/timer/materialicons/24px.svg) · [Upstream license](https://github.com/google/material-design-icons/blob/4.0.0/LICENSE)
 
 ## Notices in the binary
 

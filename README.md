@@ -10,6 +10,7 @@ Pause from the notification or use the floating clock while reading in another a
 
 ## Install
 
+Build a debug APK from source to try Zaman today. GitHub hosts the source. F-Droid is the planned download for signed releases once the app is accepted.
 
 [Build from source](docs/BUILDING.md) · [Release notes](CHANGELOG.md) · [Privacy](PRIVACY.md)
 

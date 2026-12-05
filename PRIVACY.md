@@ -16,4 +16,4 @@ On Android 13 and later, notification permission lets Zaman display timer contro
 
 ## Deletion
 
-You can delete individual sessions and subjects or discard drafts. **Erase Study Data** clears study records and subject goals and stops the timer. It keeps your timer presets, appearance, and imported media. To remove all private app data, use Android’s **Clear storage** or uninstall Zaman. Delete exported backup files separately wherever you saved them.
+You can delete individual sessions and subjects or discard drafts. **Erase Study Data** clears study records and subject goals and stops the timer. It keeps your daily target, timer presets, appearance, and imported media. To remove all private app data, use Android’s **Clear storage** or uninstall Zaman. Delete exported backup files separately wherever you saved them.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0 · prepared for release
+
+Version code 3. The first stable version brings the offline stopwatch, countdown and Pomodoro timers, session history, optional goals, full-screen clock and local backup and restore. It includes the third-party library and font notices in the APK.
+
 ## 0.1.0-rc.1 · 1 December 2026
 
 Private testing prerelease (version code 2).
