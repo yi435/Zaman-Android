@@ -1,0 +1,76 @@
+# Zaman release audit
+
+**5 December 2026 · private release candidate.** The candidate builds from its Git tag and runs on Android 15. The public release still needs an owner-approved license, documented asset rights, a public source tag and a signing decision. Results below apply to the identified commit. The release documents and store listing prepared after that tag belong in a future release commit.
+
+## Source, identity and versions
+
+| Item | Verified value |
+| --- | --- |
+| Repository | `https://github.com/yi435/Zaman`, private, default branch `main` |
+| Source | `v0.1.0-rc.1` → `2a903e2674614ce7fc08ce612ea7239f4344affb` |
+| History at audit | 17 reachable commits, one annotated tag, one GitHub prerelease with a debug-signed tester APK |
+| Package ID and namespace | `com.studytimer.app` in Gradle and the built APK |
+| App version | `0.1.0-rc.1`, code `2` in Gradle and the APK |
+| Supported Android | Minimum API 26 (Android 8), target and compile API 35 (Android 15) |
+| Build | Gradle 9.4.1, AGP 9.1.1 with built-in Kotlin, Compose compiler plugin 2.2.10, KSP 2.3.6, Java target 17, Gradle daemon JDK 25 |
+| Release configuration | No release signing configuration, shrinking off, standard AGP release variant. The only checked-in JAR is the Gradle wrapper. |
+
+The F-Droid package API, the current fdroiddata metadata path and the public Google Play listing for the exact package ID returned HTTP 404. The official active and archive index-v2 catalogs also had no entry (5,094 and 5,535 package IDs checked, respectively). This checks those registries at audit time. Private, removed and unpublished apps can still use the same ID. Control of the reverse-domain name `studytimer.com` has not been established. Decide whether to keep the ID before the first public install. Android treats a later rename as a different app. [F-Droid lookup](https://f-droid.org/api/v1/packages/com.studytimer.app) · [fdroiddata lookup](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/com.studytimer.app.yml) · [Play lookup](https://play.google.com/store/apps/details?id=com.studytimer.app)
+
+## Fresh build evidence
+
+Two separate clean clones used the tag above, Android SDK Platform 35, Build Tools 36.0.0 and OpenJDK 25 (Android Studio JBR 25.0.4.1 on the host). Neither clone had a copied SDK path or a project-specific secret. Only debug tasks used the workstation's existing development certificate.
+
+```sh
+./gradlew clean testDebugUnitTest assembleDebug assembleRelease \
+  --no-build-cache --no-configuration-cache --no-daemon --console=plain
+```
+
+| Run | Inputs | Result |
+| --- | --- | --- |
+| A | Empty Gradle user home, online dependency resolution | Clean debug and unsigned release assembled. 121 tests across 16 JUnit suites passed, zero failures/errors/skips. |
+| B | Different checkout path, populated Gradle dependency cache, same command with `--offline` | Same build and test results. |
+| C | Local fdroidserver 2.4.6, F-Droid's wrapper, local mirror of tag, release build, source and APK scan | One build succeeded. Scanner reported zero problems. |
+| D | Fresh official F-Droid Trixie CI container, Debian OpenJDK 25.0.5.1, clean source, SDK 35 and Build Tools 36.0.0, F-Droid wrapper | Release assembled in 3m 57s. |
+
+All four unsigned APKs were **15,025,720 bytes** with SHA-256 `d11b14add8fd41605020c31c58755d155a77b673c844d5022b1523f5489d0f39`. Runs A and B also had identical contents across all 162 ZIP entries. These hashes identify the audited unsigned artifact. The older downloadable debug APK is a different artifact.
+
+AGP's release-critical lint tasks ran during assembly. The cold build printed a host Android SDK XML-version warning and completed. The app's tests exercise the timer engine, session validation, statistics, goals, backup parsing and rollback, alert and PiP decisions, among other domain logic. There are no app-owned instrumentation tests under `app/src/androidTest`. [Build and install instructions](docs/BUILDING.md)
+
+## Prepared source tree
+
+Adding third-party notices is the only APK change in this release preparation. A fresh checkout plus the prepared notice files passed `clean testDebugUnitTest assembleRelease --offline` with all 121 tests passing. The unsigned result has SHA-256 `60420ac7c31c2c485861c3f0438191b9e81ce9e319ea8d95b98fb4bb662da238`. Compared with the RC, it adds seven files under `assets/licenses/`. All 162 existing ZIP entries have identical contents, including the executable code, manifest and resources. Each added file matches its source byte-for-byte. The Trixie container rebuilt the prepared source with the same hash. Its launcher was JDK 21 with the Debian JDK 25 installed for the daemon. The prepared APK also passed the F-Droid binary scan. This hash belongs to the uncommitted preparation build. A new stable commit and version will have their own artifact hash.
+
+## Android smoke test
+
+A disposable Pixel 7 emulator ran Android 15/API 35, x86_64. `apksigner verify` confirmed that Gradle's release output lacked a signature. A temporary copy of that **release variant** was signed with the existing debug certificate for installation and passed signature verification. ADB installed it successfully.
+
+- The app cold-launched on Focus. Start advanced the stopwatch, Pause showed the paused value and Resume continued it.
+- Finish returned the timer to zero and created one unsaved draft. Stats showed zero saved sessions at that point.
+- Settings opened, and a force-stop followed by a cold launch preserved the draft. Opening and saving it put one four-second session in Stats. The total, average and unassigned subject row each showed four seconds.
+- This run covers startup, timer control, draft persistence and saving. Physical-device alarm delivery, vendor battery policies, every supported Android version and a production-certificate upgrade still need device testing.
+
+## Permissions, network and data
+
+Inspection covered the Kotlin source, release dependency graph, resources and the final manifest extracted with `aapt2`.
+
+| Permission in the release APK | Purpose checked in code |
+| --- | --- |
+| `SCHEDULE_EXACT_ALARM` | Schedule the end of a timed phase. If access is unavailable or revoked, the scheduler uses an inexact alarm. |
+| `RECEIVE_BOOT_COMPLETED` | Reconcile persisted timer state after reboot. |
+| `POST_NOTIFICATIONS` | Ongoing timer controls and completion alerts, with an optional Android 13+ prompt in Settings. |
+| `com.studytimer.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX-generated, app-signature-level protection for dynamic receivers. |
+
+The release manifest has no internet, advertising ID, broad file access, foreground-service or overlay permission. An app-source search found the GitHub Settings link, which opens an external browser. The resolved graph and F-Droid binary scan found no advertising, proprietary tracking or analytics SDK. Gradle downloads are build-time traffic.
+
+The timer-action and alarm receivers are private. The boot and exact-alarm change receivers check the broadcast action. The launcher activity is exported. AndroidX's exported profile installer receiver requires `android.permission.DUMP`. The sound FileProvider grants access to individual private sound files. Room's service and AndroidX's initialization provider are private. Backup XML excludes app data from automatic cloud and device-transfer backup. Manual JSON exports are readable by whoever can access the chosen destination. [Privacy details](PRIVACY.md)
+
+## Dependencies, assets and source history
+
+The resolved `releaseRuntimeClasspath` contained 143 external module coordinates, including BOMs and multiplatform metadata. Direct POMs declared Apache-2.0 for 141. Guava's `listenablefuture:1.0` inherits Apache-2.0 from `guava-parent:26.0-android`. AndroidX's repackaged protobuf declared BSD-3-Clause. AndroidX Graphics Path and DataStore contribute native libraries for four ABIs. No app CMake/NDK task or bundled SDK is in the source tree. License texts, asset provenance and outstanding distribution obligations are recorded separately. [Resolved runtime inventory](docs/release-runtime-licenses.tsv) · [Licensing audit](LICENSING_AUDIT.md)
+
+A pattern and filename review of **294 unique reachable Git blobs** (8,560,950 bytes), including removed files, found no matches for common private-key blocks, key stores, cloud/GitHub/Slack/API tokens, or quoted credential assignments. Arbitrary secret formats, ignored files and outside services fall outside that scan. Earlier documentation includes local paths and author information that will become visible with the Git history. No history rewrite was performed.
+
+The wrapper JAR's SHA-256 matches Gradle's published 9.4.1 value, `55243ef57851f12b070ad14f7f5bb8302daceeebc5bce5ece5fa6edb23e1145c`. The upstream wrapper properties validate the distribution URL but do not pin the ZIP's SHA-256. F-Droid's wrapper checks it independently. Pinning the published distribution checksum in a future release commit and maintaining Gradle dependency verification metadata would strengthen future rebuilds. [Gradle wrapper checksum](https://services.gradle.org/distributions/gradle-9.4.1-wrapper.jar.sha256) · [Distribution checksum](https://services.gradle.org/distributions/gradle-9.4.1-bin.zip.sha256)
+
+[Release checklist](RELEASE_CHECKLIST.md) · [F-Droid compatibility and signing](FDROID_COMPATIBILITY.md)

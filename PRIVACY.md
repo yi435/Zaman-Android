@@ -1,18 +1,18 @@
 # Privacy
 
-Zaman stores sessions, drafts, subjects, goals, settings, and timer state in the app’s private storage on your Android device. It works without an account and has no internet permission, advertising, or analytics. The GitHub link in Settings opens in your browser.
+Zaman stores sessions, drafts, subjects, goals, settings, and timer state in the app’s private storage on your Android device. It works without an account and has no internet permission, advertising, or analytics. The GitHub link in Settings opens your chosen browser. Visiting the link sends a request from that browser to GitHub.
 
 ## Files and backups
 
 When you choose a clock photo or an alert sound, Zaman copies it into private storage. Android’s file picker gives the app access to the file you choose.
 
-**Settings → Backup & Data → Save Backup** saves a JSON file to the location you select. It includes saved sessions, subjects, goals, presets, preferences, and supported custom media. Anyone with access to the file can read it. Active timers and drafts are excluded. Zaman opts out of Android’s automatic backup.
+**Settings → Backup & Data → Save Backup** saves a JSON file to the location you select. It includes saved sessions, subjects, goals, presets, preferences, and supported custom media. The file is unencrypted. If you choose a cloud-backed file provider in the picker, that provider handles the upload under its own settings. Anyone with access to the file can read it. Active timers and drafts are excluded. Zaman opts out of Android’s automatic backup.
 
 **Restore Backup** previews the file before you confirm replacement of your study data. Restoring resets the active timer and clears drafts.
 
 ## Notifications and alarms
 
-Android notification permission lets Zaman display the running timer and completion alerts. Android’s exact alarm access lets timed sessions finish on schedule in the background. With that access off, Android may deliver the alarm later. After a reboot the app checks whether it needs to reschedule a timer.
+On Android 13 and later, notification permission lets Zaman display timer controls and completion alerts. Their visibility on the lock screen follows your Android notification settings. Android’s exact alarm access lets timed sessions finish on schedule in the background. With that access off, Android may deliver the alarm later. After a reboot the app checks whether it needs to reschedule a timer.
 
 ## Deletion
 
