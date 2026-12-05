@@ -1,22 +1,22 @@
-# Disabled private draft. Pin the public release before submission.
+# Upstream draft for the F-Droid submission. Pin the public release in the submitting copy.
 Disabled: Awaiting public release and submission approval
 
 Categories:
   - Science & Education
   - Timer
 License: Apache-2.0
-SourceCode: https://github.com/yi435/Zaman
-IssueTracker: https://github.com/yi435/Zaman/issues
+SourceCode: https://github.com/yi435/Zaman-Android
+IssueTracker: https://github.com/yi435/Zaman-Android/issues
 
 AutoName: Zaman
 
 RepoType: git
-Repo: https://github.com/yi435/Zaman.git
+Repo: https://github.com/yi435/Zaman-Android.git
 
 Builds:
   - versionName: 1.0.0
     versionCode: 4
-    commit: e51d95123dbc2e02c1b011feb6d4f3926dc143d1
+    commit: be296b5e460e50a631ef695daafb7bf480ef8747
     subdir: app
     sudo:
       - apt-get update

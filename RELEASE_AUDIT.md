@@ -1,5 +1,9 @@
 # Zaman release audit
 
+## Launch repository preparation
+
+The standalone `yi435/Zaman-Android` repository uses cleaned history. Its private build pin `be296b5e460e50a631ef695daafb7bf480ef8747` points the in-app source link to the new repository. The clean Gradle build passed 121 unit tests, and APK inspection verified the source URL, application ID `io.github.yi435.zaman`, version `1.0.0` and code `4`. The upstream F-Droid draft with the new URLs parsed and passed local metadata lint. [Release checklist](RELEASE_CHECKLIST.md)
+
 ## 1.0.0 with final artwork
 
 - Source `e51d95123dbc2e02c1b011feb6d4f3926dc143d1` builds `io.github.yi435.zaman` version `1.0.0` (code `4`). The APK contains the owner’s redrawn launcher art pixel for pixel. The original artwork and the 512 × 512 listing icon are in the repository. [Artwork source and terms](LICENSING_AUDIT.md#final-artwork)

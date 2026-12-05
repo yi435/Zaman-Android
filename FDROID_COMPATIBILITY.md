@@ -18,7 +18,7 @@ F-Droid maintainers assess eligibility and make the final inclusion decision. Re
 
 | Field | Stable preparation |
 | --- | --- |
-| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `e51d95123dbc2e02c1b011feb6d4f3926dc143d1` (private) |
+| Repository and Git pin | `https://github.com/yi435/Zaman-Android.git` · `be296b5e460e50a631ef695daafb7bf480ef8747` (private) |
 | Application and version | `io.github.yi435.zaman` · `1.0.0` · code `4` |
 | Build | `subdir: app`, Gradle release task with no flavor. From the repository root, run `./gradlew clean testDebugUnitTest :app:assembleRelease`. |
 | Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/io.github.yi435.zaman_4.apk`. |
@@ -28,7 +28,7 @@ AGP 9.1.1 lists minimum Gradle 9.3.1, JDK 17, Build Tools 36.0.0 and built-in Ko
 
 ### Validate the draft locally
 
-The tracked recipe stays disabled. Test an enabled copy in a local fdroiddata checkout. Pin the public release commit with the root license and cleared assets before submitting.
+The upstream draft may be published on GitHub with the source. Its disabled status signals that it is preparation for F-Droid review. Test an enabled copy in a local fdroiddata checkout. Pin the public release commit with the root license and cleared assets in the submitting copy.
 
 ```sh
 fdroid readmeta

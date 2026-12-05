@@ -14,7 +14,7 @@ The source prepared for the first stable release uses application ID `io.github.
 3. Clone the source and run the wrapper from the repository root.
 
    ```sh
-   git clone https://github.com/yi435/Zaman.git
+   git clone https://github.com/yi435/Zaman-Android.git
    cd Zaman
    ./gradlew clean testDebugUnitTest assembleDebug assembleRelease
    ```
