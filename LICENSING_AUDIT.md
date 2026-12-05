@@ -50,7 +50,7 @@ cmp "$tone_dir/chime_gentle.wav" app/src/main/res/raw/chime_gentle.wav
 
 ### Final artwork
 
-Android uses Zaman’s earlier vector clock during release preparation. Add the owner’s original artwork in the adaptive-icon foreground and a 512 × 512 PNG at `fastlane/metadata/android/en-US/images/icon.png` before publishing. Keep the editable source and record the license for the artwork and any third-party elements. [F-Droid inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/#free-software-requirement)
+The project owner supplied the redrawn stopwatch as a transparent 1024 × 1024 PNG. The supplied drawing is retained unchanged. The Android foreground uses transparent padding for adaptive-icon masks. The 512 × 512 store icon places the same drawing on Zaman’s near-black background. Zaman distributes its original artwork under Apache-2.0. [Owner-supplied source](docs/assets/zaman-logo.png) · [Android foreground](app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png) · [Listing icon](fastlane/metadata/android/en-US/images/icon.png) · [License](LICENSE)
 
 ## Notices in the binary
 

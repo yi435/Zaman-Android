@@ -16,6 +16,6 @@ Build a debug APK from source to try Zaman today. Once Zaman is listed, the GitH
 
 ## License
 
-Zaman's original code and alert tones are licensed under [Apache-2.0](LICENSE). Third-party components retain their own [license terms](LICENSES). See the [asset audit](LICENSING_AUDIT.md#fonts-sounds-and-artwork) for the launcher and listing artwork.
+Zaman's original code, artwork, and alert tones are licensed under [Apache-2.0](LICENSE). Third-party components retain their own [license terms](LICENSES). See the [asset audit](LICENSING_AUDIT.md#fonts-sounds-and-artwork) for the launcher and listing artwork.
 
 Zaman was built with AI assistance.
