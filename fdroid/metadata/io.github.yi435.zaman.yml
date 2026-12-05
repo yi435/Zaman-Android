@@ -1,10 +1,9 @@
-# Local draft only. The pin is private, the project license is proposed, and the artwork is under review.
-Disabled: Awaiting public licensed source, artwork clearance and owner approval
+# Disabled private draft. Confirm the final public source and artwork before submission.
+Disabled: Awaiting public source, artwork clearance and owner approval
 
 Categories:
   - Science & Education
   - Timer
-# Proposed for this disabled draft. Enable only when LICENSE at the final public pin adopts it.
 License: Apache-2.0
 SourceCode: https://github.com/yi435/Zaman
 IssueTracker: https://github.com/yi435/Zaman/issues
@@ -17,7 +16,7 @@ Repo: https://github.com/yi435/Zaman.git
 Builds:
   - versionName: 0.1.0
     versionCode: 3
-    commit: 58239276ee439719819d3ce64550da96e124f5a4
+    commit: 724a66f4c5856ff306033f2c0538367beab723b5
     subdir: app
     sudo:
       - apt-get update

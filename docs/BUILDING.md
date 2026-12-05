@@ -1,6 +1,6 @@
 # Build and install Zaman
 
-The source prepared for the first stable release uses version `0.1.0`, code `3`. While the repository is private, cloning requires authorized GitHub access.
+The source prepared for the first stable release uses application ID `io.github.yi435.zaman`, version `0.1.0`, code `3`. While the repository is private, cloning requires authorized GitHub access.
 
 ## Build from source
 
@@ -32,8 +32,8 @@ adb devices
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The Android plugin normally signs debug builds with the workstation’s debug certificate. Android accepts an in-place update when the package name and signing certificate match and the version code permits the update. If you switch to a build signed by another key, first **Save Backup** in Zaman and check the exported file. Then uninstall, install the new build, and **Restore Backup**. Save any drafts you want to keep before exporting.
+The Android plugin normally signs debug builds with the workstation’s debug certificate. Android accepts an in-place update when the package name and signing certificate match and the version code permits the update. Save any drafts you want to keep before backing up. The old tester can stay installed while you export from it and restore into the new app ID. For builds with the same ID and different keys, save and verify a backup before uninstalling, then install the other build and restore.
 
 ## Inspect the release build
 
-`app/build/outputs/apk/release/app-release-unsigned.apk` is the unsigned release output. GitHub will distribute the source. If accepted, F-Droid builds and signs its own installable APK. Keep the unsigned output for build verification. Private tester builds use a debug certificate. [Signing choices and F-Droid build instructions](../FDROID_COMPATIBILITY.md)
+`app/build/outputs/apk/release/app-release-unsigned.apk` is the unsigned release output. Once accepted, F-Droid builds and signs the installable APK. The GitHub release page can link to that official download. Keep the unsigned output for build verification. Private tester builds use a debug certificate. [Signing choices and F-Droid build instructions](../FDROID_COMPATIBILITY.md)

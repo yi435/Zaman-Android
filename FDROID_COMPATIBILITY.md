@@ -1,12 +1,12 @@
 # F-Droid compatibility
 
-**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 0.1.0, version code 3. Public availability, a project license at the release commit, launcher rights and the owner's submission approval are outstanding. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/com.studytimer.app.yml)
+**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 0.1.0, version code 3. The project license is Apache-2.0. Public availability, launcher rights and the owner’s submission approval are outstanding. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/io.github.yi435.zaman.yml)
 
 ## Inclusion checks
 
 | Requirement | Evidence |
 | --- | --- |
-| Freely licensed source and assets | The draft proposes Apache-2.0. The root license awaits approval. Four font families have OFL notices. The recovered tone generator reproduces both bundled WAVs. A redistribution and adaptation grant is still needed for the supplied launcher and derived listing icon. [Licensing audit](LICENSING_AUDIT.md) |
+| Freely licensed source and assets | The project’s original code and alert tones use Apache-2.0. Four font families have OFL notices. The recovered tone generator reproduces both bundled WAVs. A redistribution and adaptation grant is still needed for the supplied launcher and derived listing icon. [Licensing audit](LICENSING_AUDIT.md) |
 | Build inputs | The repository includes the wrapper, version catalog and Room schema. Dependencies resolve from public repositories. The RC built with an empty dependency cache and no local project configuration or release key. The stable version uses the same toolchain and dependencies. |
 | Release runtime | Of 143 external module coordinates, 142 declare or inherit Apache-2.0 and one declares BSD-3-Clause. The binary includes the library and font notices. The release APK requests no internet permission, and the audited runtime contains no tracking or advertising SDK. [Runtime inventory](docs/release-runtime-licenses.tsv) |
 | Store listing | fdroidserver imported the English title, summary, description, code-3 release notes, 512 × 512 icon and three 720 × 1600 screenshots from the pinned source. The screenshots match the three README images byte for byte. |
@@ -18,25 +18,25 @@ F-Droid maintainers assess eligibility and make the final inclusion decision. Re
 
 | Field | Stable preparation |
 | --- | --- |
-| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `58239276ee439719819d3ce64550da96e124f5a4` (private) |
-| Application and version | `com.studytimer.app` · `0.1.0` · code `3` |
+| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `724a66f4c5856ff306033f2c0538367beab723b5` (private) |
+| Application and version | `io.github.yi435.zaman` · `0.1.0` · code `3` |
 | Build | `subdir: app`, Gradle release task with no flavor. From the repository root, run `./gradlew clean testDebugUnitTest :app:assembleRelease`. |
-| Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/com.studytimer.app_3.apk`. |
+| Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/io.github.yi435.zaman_3.apk`. |
 | Build host | OpenJDK 25, Gradle 9.4.1, Android Platform 35 and Build Tools 36.0.0. No application-specific NDK build. |
 
 AGP 9.1.1 lists minimum Gradle 9.3.1, JDK 17, Build Tools 36.0.0 and built-in Kotlin 2.2.10. Zaman pins the Gradle **daemon** to 25. Gradle supports running on Java 25 from 9.1.0. F-Droid documents JDK 25 on Debian Trixie. Its fdroiddata CI uses the Trixie buildserver image. The draft installs Debian's headless JDK 25 so the daemon can use a local JDK without following its Foojay download URLs. The project targets Java 17 bytecode. No AGP, Kotlin or SDK upgrade is required by these checks. [AGP compatibility](https://developer.android.com/build/releases/agp-9-1-0-release-notes) · [Gradle compatibility](https://docs.gradle.org/9.4.1/userguide/compatibility.html) · [F-Droid toolchains](https://f-droid.org/en/docs/Reproducible_Builds/) · [Debian package](https://packages.debian.org/trixie/openjdk-25-jdk-headless) · [fdroiddata CI](https://gitlab.com/fdroid/fdroiddata/-/blob/master/.gitlab-ci.yml)
 
 ### Validate the draft locally
 
-The tracked recipe stays disabled. Its provisional `License: Apache-2.0` allows testing metadata syntax before the owner grants that license. Test an enabled copy in a local fdroiddata checkout. The submitted copy must point to the public commit that contains the actual grant.
+The tracked recipe stays disabled. Test an enabled copy in a local fdroiddata checkout. Pin the public release commit with the root license and cleared assets before submitting.
 
 ```sh
 fdroid readmeta
-fdroid lint com.studytimer.app
-fdroid build --test --no-tarball --scan-binary --stop com.studytimer.app:3
+fdroid lint io.github.yi435.zaman
+fdroid build --test --no-tarball --scan-binary --stop io.github.yi435.zaman:3
 ```
 
-For the private rehearsal, a temporary Git URL rewrite supplied the exact commit from a local mirror. The recipe retained its production repository URL. The host already had JDK 25 and skipped the two VM-only apt commands. The local enabled recipe parsed and passed fdroidserver 2.4.6 lint. The stable verification results and artifact hash are recorded in the release audit. [Release evidence](RELEASE_AUDIT.md) · [Build metadata reference](https://f-droid.org/en/docs/Build_Metadata_Reference/)
+For the private rehearsal, a temporary Git URL rewrite supplied the exact commit from a local mirror. The recipe retained its production repository URL. The host already had JDK 25 and skipped the two VM-only apt commands. An enabled copy parsed, passed lint and built with fdroidserver 2.4.6. Its unsigned APK matched the Gradle build from the same Git revision byte for byte. See the release audit for evidence by revision. [Release evidence](RELEASE_AUDIT.md) · [Build metadata reference](https://f-droid.org/en/docs/Build_Metadata_Reference/)
 
 ### Release candidate reproducibility and signing rehearsal
 
@@ -53,7 +53,11 @@ Signing details mattered even with identical unsigned bytes. A temporary copy si
 | Maintenance | A separately developer-signed APK uses another certificate. To switch, users normally export, uninstall, install and restore. | The owner must protect the production key and keep build tools, source, unsigned bytes and upstream binary URLs reproducible. A verification mismatch blocks that release. |
 | Metadata | Use the normal source recipe and omit upstream binary verification fields. | Set a versioned `Binaries` URL (or build-level `binary`) and the real public certificate SHA-256 in `AllowedAPKSigningKeys` and verify the signed binary with F-Droid tooling. |
 
-**Distribution plan.** GitHub hosts source and tags. If the project is accepted, F-Droid builds from source, controls the production app key and distributes the signed APK. No production key is needed from the owner. The private tester uses a debug certificate. Save drafts and export study data before switching certificates. [F-Droid signing process](https://f-droid.org/en/docs/Signing_Process/)
+**Recommended for Zaman.** Let F-Droid build and sign the APK. From GitHub Releases, link to both the F-Droid listing and the official APK so visitors can download it without installing the F-Droid client. If the release needs a GitHub attachment, mirror the exact APK after F-Droid publishes it. Match its SHA-256 to the official download and check its package, version and signing certificate. Both copies then update the same installed app. The Android package ID, signing certificate and version code govern updates. [F-Droid signing process](https://f-droid.org/en/docs/Signing_Process/) · [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+Goodtime’s GitHub README links to F-Droid. Its `3.3.0` GitHub release has source archives and no APK attachment, and its fdroiddata recipe builds the `fdroid` Gradle variant from source without upstream binary verification fields. Zaman can use the same setup and add a direct APK link from GitHub once listed. [Goodtime](https://github.com/adrcotfas/goodtime) · [Goodtime 3.3.0](https://github.com/adrcotfas/goodtime/releases/tag/3.3.0) · [Goodtime F-Droid recipe](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/com.apps.adrcotfas.goodtime.yml)
+
+If a signed GitHub APK must be available **before** F-Droid accepts Zaman, decide on developer signing before publishing the first APK. Keep the production key backed up and offline. F-Droid must independently rebuild and verify each release to publish under the same signature. A separately signed developer build and an F-Droid-signed build would need a backup, reinstall and restore to switch. [F-Droid reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/)
 
 ## Submission
 

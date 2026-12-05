@@ -1,6 +1,16 @@
 # Zaman release audit
 
-## Stable preparation · 5 December 2026
+## Current stable preparation
+
+- Source `724a66f4c5856ff306033f2c0538367beab723b5` contains the approved Apache-2.0 license and application ID `io.github.yi435.zaman`. The APK reports version `0.1.0` (code `3`), minimum API 26 and target API 35. The manifest uses the new ID for provider authorities and the app-specific signature permission. It requests no internet permission.
+- Ran `./gradlew clean testDebugUnitTest :app:assembleDebug :app:assembleRelease --offline --no-daemon --no-build-cache --no-configuration-cache --console=plain`. All 121 unit tests passed across 16 suites. This run preceded the source commit and AGP embedded its parent revision.
+- fdroidserver 2.4.6 linted an enabled copy of the recipe against the upstream categories. Its local source build and source and binary scans passed. The first Gradle APK differed only in the embedded Git revision. Once Gradle and F-Droid built the same commit, the unsigned APKs matched byte for byte (SHA-256 `982b89583572e9c9c9cc6b8993d684f0ceddc976d1b58846fcfa670a55a71231`). The F-Droid rehearsal used a private Git mirror and the host’s installed JDK 25.
+- On Android 15, installed the private 0.1.0 RC and the new ID side by side. Saved a timed session in the old app, exported it with Android’s file picker and restored it in the new app. Stats showed the original four-second session.
+- The exact F-Droid and Google Play listing checks for the new ID returned HTTP 404. The private source is now pinned in the disabled recipe. After clearing the artwork, build and verify the final public tag from an anonymous clone.
+
+[Current release checklist](RELEASE_CHECKLIST.md) · [F-Droid recipe](fdroid/metadata/io.github.yi435.zaman.yml)
+
+## Earlier stable preparation · 5 December 2026
 
 | Item | Verified on the private preparation commit |
 | --- | --- |
@@ -10,10 +20,10 @@
 | Android smoke test | Installed a temporary copy of the stable release variant signed with the existing debug certificate on a disposable Android 15 emulator. It cold-launched and executed Start, Pause, Resume and Finish. Finish returned the clock to zero and created one unsaved draft. |
 | APK inspection | The built manifest reports the ID and version above and target API 35. Its permissions are exact alarms, boot completion, notifications and the app-specific signature permission. The archive contains both WAVs and all seven notices. |
 | Listing and privacy | fdroidserver imported the stable English listing and three screenshots. The shots show a timer, full-screen clock and sample study statistics. Checked the privacy statement against manifest permissions, backup exclusions, the file picker, backup codec, timer repository and Android notification code. Erasing study data keeps the daily target. |
-| Assets | Both alert sounds match the recovered project generator byte for byte. Public distribution still depends on the license grant and proof of rights for the supplied logo. [Licensing audit](LICENSING_AUDIT.md) |
+| Assets | Both alert sounds match the recovered project generator byte for byte. At this revision, the project license and logo rights were still pending. [Licensing audit](LICENSING_AUDIT.md) |
 | History | Gitleaks 8.30.1 scanned all local refs with full history and redaction. It found no recognized secrets. A complementary pattern and filename check also covered removed blobs. Commit metadata contains one personal email identity, and older documents contain local machine paths. The private tester prerelease still has an APK attachment. Review those exposures before changing repository visibility. |
 
-The draft recipe references this private build commit. When the license and artwork decisions are recorded, the final public tag must be built, tested and verified from an anonymous clone. [Owner decisions and release steps](RELEASE_CHECKLIST.md) · [Build recipe and signing](FDROID_COMPATIBILITY.md)
+This was the original private draft pin. Refer to the current preparation above for the new ID and draft. [Owner decisions and release steps](RELEASE_CHECKLIST.md) · [Build recipe and signing](FDROID_COMPATIBILITY.md)
 
 ## Historical RC evidence · 5 December 2026
 
@@ -32,7 +42,7 @@ The following measurements refer to the private `v0.1.0-rc.1` release candidate 
 | Build | Gradle 9.4.1, AGP 9.1.1 with built-in Kotlin, Compose compiler plugin 2.2.10, KSP 2.3.6, Java target 17, Gradle daemon JDK 25 |
 | Release configuration | No release signing configuration, shrinking off, standard AGP release variant. The only checked-in JAR is the Gradle wrapper. |
 
-The F-Droid package API, the current fdroiddata metadata path and the public Google Play listing for the exact package ID returned HTTP 404. The official active and archive index-v2 catalogs also had no entry (5,094 and 5,535 package IDs checked, respectively). This checks those registries at audit time. Private, removed and unpublished apps can still use the same ID. Control of the reverse-domain name `studytimer.com` has not been established. Decide whether to keep the ID before the first public install. Android treats a later rename as a different app. [F-Droid lookup](https://f-droid.org/api/v1/packages/com.studytimer.app) · [fdroiddata lookup](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/com.studytimer.app.yml) · [Play lookup](https://play.google.com/store/apps/details?id=com.studytimer.app)
+The F-Droid package API, the current fdroiddata metadata path and the public Google Play listing for the exact package ID returned HTTP 404. The official active and archive index-v2 catalogs also had no entry (5,094 and 5,535 package IDs checked, respectively). This checks those registries at audit time. Private, removed and unpublished apps can still use the same ID. Control of the reverse-domain name `studytimer.com` has not been established. The project later chose the GitHub-based ID shown above. Android treats a later rename as a different app. [F-Droid lookup](https://f-droid.org/api/v1/packages/com.studytimer.app) · [fdroiddata lookup](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/com.studytimer.app.yml) · [Play lookup](https://play.google.com/store/apps/details?id=com.studytimer.app)
 
 ## Fresh build evidence
 
