@@ -1,42 +1,32 @@
-# First public release checklist
+# Zaman’s first public release
 
-Use this with the exact commit that will ship. The December 5 checks cover the private RC, `v0.1.0-rc.1` (code 2). A later stable tag needs its own build results.
+**Prepared privately on 5 December 2026.** The source for version `0.1.0` (code `3`) builds at `58239276ee439719819d3ce64550da96e124f5a4`. The intended stable tag is `v0.1.0`. Public release and F-Droid submission each require the owner's approval.
 
-## Verified on the RC
+## Four owner decisions
 
-- [x] Recorded the Git commit, annotated tag, package name, version and SDK levels from source and the assembled APK.
-- [x] Built debug and unsigned release from two clean checkouts. All 121 tests passed in each.
-- [x] Installed a temporary test-signed copy of the release variant on Android 15. Exercised start, pause, resume, finish, cold restart, draft saving and Stats.
-- [x] Checked release dependencies, native libraries, manifest permissions, network usage and reachable Git history for recognizable credentials.
-- [x] Built and scanned the exact tagged source with local fdroidserver. Its unsigned APK matched the two Gradle outputs.
-- [x] Rebuilt in F-Droid’s Trixie CI image and verified a copied test signature against its output with the alignment-preserving signing settings.
-- [x] Prepared and validated English Fastlane metadata, a 512 × 512 icon, three phone screenshots, a version-code changelog and a disabled draft build recipe.
+| Item | Recommendation and next action |
+| --- | --- |
+| Project license | Approve **Apache-2.0** for the original code, generated alert tones and other project-owned materials. It permits commercial forks, grants explicit contributor patent rights, and requires preservation of notices and identification of modified files. MIT is also permissive and lacks the express patent grant. A reviewed patch is ready to create the root license on approval. Existing library and font terms continue to apply. [License comparison and patch](LICENSING_AUDIT.md) |
+| Artwork and audio | Both shipped WAVs match the recovered project generator byte for byte. For the supplied logo, identify its creator and the terms permitting downstream copying, modification and redistribution of both launcher and listing icons. If that evidence is unavailable, approve a licensed replacement and decide how to handle old copies in Git history and the tester APK before exposing them. [Asset evidence and replacement](LICENSING_AUDIT.md#fonts-sounds-and-artwork) |
+| Permanent Android ID | Prefer **`io.github.yi435.zaman`** before public installs. The repository is under this GitHub account. The current `com.studytimer.app` works, but control of `studytimer.com` is unverified. Exact F-Droid and Google Play lookups returned 404 for both names on 5 December. These checks do not reserve either ID. Owner approval is required to rename. |
+| Distribution and signing | Use **GitHub for source** and **F-Droid for signed installs**, if accepted. F-Droid controls its signing key and signs its own build. No upstream APK URL or developer signing key is needed. A future independently signed APK would require a data transfer to switch channels. [Signing and submission](FDROID_COMPATIBILITY.md) |
 
-## Verified in the prepared tree
+Android treats a new ID as a separate app. If a rename is approved, update the Gradle application ID, verify manifest provider authorities and permissions, review both backup exporters' package fields, test importing a backup made by the RC, and rename the F-Droid metadata file to match the built manifest. An existing tester can then keep both apps installed while moving data. With the same ID and a different certificate, save any drafts, export a backup, uninstall the tester, install the new app and restore the backup. [Android application ID](https://developer.android.com/build/configure-app-module#set-application-id)
 
-- [x] Rebuilt with the seven third-party notice files, compared each against its source, and verified all 162 original APK entries remained byte-identical. All 121 unit tests passed.
+## Before making GitHub public
 
-## Owner decisions before public distribution
+1. Record the approved license and asset terms. For the proposed Apache text, run `git apply --check docs/proposed-root-license.patch`, then apply it **after approval**. State the grant and third-party exceptions in the README. Resolve the package ID and verify the grant covers all material that will become public.
+2. Review what GitHub will expose. The history scan found one personal email identity in Git author/committer records and local account paths in older README and learning notes. The history was preserved. Use a GitHub noreply address for future commits if preferred. The existing `v0.1.0-rc.1` prerelease has a debug-signed APK attached. The current README has no tester download link. Remove the attachment with owner authorization before switching visibility, or explicitly approve keeping it as a labeled historical test build after clearing its artwork.
+3. Commit the approved materials, check `versionName = "0.1.0"` and `versionCode = 3`, and date the stable changelog entry when releasing. Check the English listing, screenshots and `fastlane/metadata/android/en-US/changelogs/3.txt` at the selected commit. If code 3 has already been distributed as stable, allocate a higher code for a different build.
+4. From a fresh checkout of that exact commit, run `./gradlew clean testDebugUnitTest :app:assembleRelease`. Record the SHA-256 of `app/build/outputs/apk/release/app-release-unsigned.apk`. Inspect its ID, version, permissions and packaged notices. Install a test-signed copy on an emulator for smoke testing. Keep the unsigned and test-signed artifacts local. [Build and install](docs/BUILDING.md)
+5. On explicit publication approval, change repository visibility in **Settings → General → Danger Zone**, tag the verified source with the annotated tag `v0.1.0`, push that tag, and create the GitHub release from it using the stable changelog. GitHub supplies source archives. Leave APK attachments empty. Record the date active public development begins.
+6. In a clean, unauthenticated environment, run `git ls-remote https://github.com/yi435/Zaman.git 'refs/tags/v0.1.0^{}'`. The peeled commit must equal `git rev-parse 'v0.1.0^{commit}'` in the verified checkout. Confirm an anonymous clone of that commit includes the root license, cleared art, Fastlane files and source. Add a public install link to the README when the F-Droid listing is live.
 
-- [ ] **Choose the source license.** Apache-2.0 is recommended for its express patent grant and compatibility with the project's Android dependencies. MIT is a shorter permissive alternative. After approval, add the official text to root `LICENSE`, identify the covered work, and use the chosen SPDX identifier in metadata. [Licensing audit](LICENSING_AUDIT.md)
-- [ ] **Clear the artwork and audio.** Record the author, origin and redistribution terms of the launcher logo and both bundled WAVs. Cover the derived listing icon and project screenshots. Retain evidence for any third-party permissions. If an asset cannot be cleared, replace or remove it before distribution.
-- [ ] **Confirm the permanent package ID.** The exact F-Droid and Play listings were absent in the checks. Confirm the intended namespace and the owner's authority to use it.
-- [ ] **Choose a signing path.** F-Droid signing is the simpler first release. Use developer signing if cross-channel updates matter, and verify the signed APK before rollout. Keep private keys outside Git. [Signing comparison](FDROID_COMPATIBILITY.md)
+## Before submitting to F-Droid
 
-## Prepare the public tag
+- [ ] Record at least three months of active **public** development or document an applicable policy exception. The repository was private at the audit, so a qualifying start date is still open. Keep links to public activity from the actual start. [Quality criteria](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control)
+- [ ] Replace the private preparation pin in the disabled draft with the publicly verified tagged commit. Match the file name to the final APK ID, the SPDX identifier to its root license, and both version fields to the built APK. Confirm the repository and issue tracker open without credentials.
+- [ ] In a local fdroiddata checkout, enable a copy of the reviewed recipe. Run `fdroid readmeta`, `fdroid lint <application-id>`, and `fdroid build --test --no-tarball --scan-binary --stop <application-id>:3`. Inspect the resulting APK and compare it with the verified Gradle build. Keep upstream binary and signing-key fields absent for F-Droid signing. [Exact build recipe](FDROID_COMPATIBILITY.md#build-recipe)
+- [ ] After separate owner approval, open a merge request adding the final recipe to fdroiddata, or file a Request for Packaging with the public source, license and release tag. F-Droid maintainers decide inclusion and sign an accepted build. [Official submission guide](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
 
-- [ ] Verify that all required third-party notices accompany the binary and source distribution. Inspect the final APK's notices and licenses, including fonts and the BSD protobuf component. [Dependency and asset findings](LICENSING_AUDIT.md)
-- [ ] Review public-facing commit author details and old documentation in Git history. Choose the stable version name and a new, higher unused version code. Include the license, notices, README, privacy statement and Fastlane metadata in the release commit.
-- [ ] Rerun the clean build, unit tests, release artifact inspection and emulator smoke test from that exact commit. Test alarms, notifications, backup/restore and signed upgrade behavior on the owner's phone during the test period.
-- [ ] Verify the final APK's package, version, absence of internet permission and expected public certificate with `aapt2 dump badging`, `aapt2 dump permissions` and `apksigner verify --verbose --print-certs`. Compare unsigned bytes across independent environments if using upstream signatures. Record the final SHA-256.
-- [ ] When ready, authorize making the source public and creating the release. Publish only an APK signed under the chosen production strategy. Update the README's private-test link to the actual public download. If F-Droid signs first, a public source release can precede the F-Droid binary.
-
-## Prepare the F-Droid submission
-
-- [ ] Replace the RC pin in `fdroid/metadata/com.studytimer.app.yml` with the exact public release commit and matching version/code. Update `fastlane/metadata/android/en-US/changelogs/<code>.txt`. Confirm the icon and screenshots at that revision.
-- [ ] Fill the approved license, clear the draft disable reason and check the public repository and issue URLs without authentication. Configure upstream binary verification only if the owner chose that signing path.
-- [ ] Copy the recipe to `metadata/com.studytimer.app.yml` in a local fdroiddata checkout. Run `fdroid readmeta`, `fdroid lint com.studytimer.app` and `fdroid build --test --no-tarball --scan-binary com.studytimer.app:<code>`. Resolve findings and test the output.
-- [ ] Document the public development history or applicable exception under F-Droid’s three-month guideline. [Official quality criteria](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control)
-- [ ] Seek owner approval before opening a request for inclusion or merge request. Link an F-Droid download only after the listing exists.
-
-[Release evidence](RELEASE_AUDIT.md) · [F-Droid build notes](FDROID_COMPATIBILITY.md) · [Build and install](docs/BUILDING.md)
+[Stable and RC verification evidence](RELEASE_AUDIT.md) · [Disabled draft](fdroid/metadata/com.studytimer.app.yml)

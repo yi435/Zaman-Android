@@ -1,6 +1,23 @@
 # Zaman release audit
 
-**5 December 2026 · private release candidate.** The candidate builds from its Git tag and runs on Android 15. The public release still needs an owner-approved license, documented asset rights, a public source tag and a signing decision. Results below apply to the identified commit. The release documents and store listing prepared after that tag belong in a future release commit.
+## Stable preparation · 5 December 2026
+
+| Item | Verified on the private preparation commit |
+| --- | --- |
+| Source and version | `58239276ee439719819d3ce64550da96e124f5a4`, `com.studytimer.app`, version `0.1.0`, code `3`. The application source and dependencies match the RC. The Android project diff consists of version fields and seven third-party notices. |
+| Clean build | From a separate checkout, ran `./gradlew clean testDebugUnitTest :app:assembleRelease --offline --no-daemon --no-build-cache --no-configuration-cache` with JDK 25 and the previously populated dependency cache. All 121 tests across 16 suites passed, with zero skipped. Unsigned APK SHA-256 `fb760a2a5f0025b3a1957b56b191fecaee173f61d5841fd6e9ac506c1e980d35`. |
+| F-Droid rehearsal | fdroidserver 2.4.6 linted an enabled copy, built the pinned stable source through its own Gradle wrapper, and passed its source and APK scans. The 15,040,494-byte result matched the Gradle APK exactly. The local host provided JDK 25 and a private Git mirror. |
+| Android smoke test | Installed a temporary copy of the stable release variant signed with the existing debug certificate on a disposable Android 15 emulator. It cold-launched and executed Start, Pause, Resume and Finish. Finish returned the clock to zero and created one unsaved draft. |
+| APK inspection | The built manifest reports the ID and version above and target API 35. Its permissions are exact alarms, boot completion, notifications and the app-specific signature permission. The archive contains both WAVs and all seven notices. |
+| Listing and privacy | fdroidserver imported the stable English listing and three screenshots. The shots show a timer, full-screen clock and sample study statistics. Checked the privacy statement against manifest permissions, backup exclusions, the file picker, backup codec, timer repository and Android notification code. Erasing study data keeps the daily target. |
+| Assets | Both alert sounds match the recovered project generator byte for byte. Public distribution still depends on the license grant and proof of rights for the supplied logo. [Licensing audit](LICENSING_AUDIT.md) |
+| History | Gitleaks 8.30.1 scanned all local refs with full history and redaction. It found no recognized secrets. A complementary pattern and filename check also covered removed blobs. Commit metadata contains one personal email identity, and older documents contain local machine paths. The private tester prerelease still has an APK attachment. Review those exposures before changing repository visibility. |
+
+The draft recipe references this private build commit. When the license and artwork decisions are recorded, the final public tag must be built, tested and verified from an anonymous clone. [Owner decisions and release steps](RELEASE_CHECKLIST.md) · [Build recipe and signing](FDROID_COMPATIBILITY.md)
+
+## Historical RC evidence · 5 December 2026
+
+The following measurements refer to the private `v0.1.0-rc.1` release candidate and the notice-only rehearsal that followed it.
 
 ## Source, identity and versions
 
@@ -37,9 +54,9 @@ All four unsigned APKs were **15,025,720 bytes** with SHA-256 `d11b14add8fd41605
 
 AGP's release-critical lint tasks ran during assembly. The cold build printed a host Android SDK XML-version warning and completed. The app's tests exercise the timer engine, session validation, statistics, goals, backup parsing and rollback, alert and PiP decisions, among other domain logic. There are no app-owned instrumentation tests under `app/src/androidTest`. [Build and install instructions](docs/BUILDING.md)
 
-## Prepared source tree
+## RC rehearsal with third-party notices
 
-Adding third-party notices is the only APK change in this release preparation. A fresh checkout plus the prepared notice files passed `clean testDebugUnitTest assembleRelease --offline` with all 121 tests passing. The unsigned result has SHA-256 `60420ac7c31c2c485861c3f0438191b9e81ce9e319ea8d95b98fb4bb662da238`. Compared with the RC, it adds seven files under `assets/licenses/`. All 162 existing ZIP entries have identical contents, including the executable code, manifest and resources. Each added file matches its source byte-for-byte. The Trixie container rebuilt the prepared source with the same hash. Its launcher was JDK 21 with the Debian JDK 25 installed for the daemon. The prepared APK also passed the F-Droid binary scan. This hash belongs to the uncommitted preparation build. A new stable commit and version will have their own artifact hash.
+The notice rehearsal added seven third-party files to the RC binary. A fresh checkout plus the prepared notice files passed `clean testDebugUnitTest assembleRelease --offline` with all 121 tests passing. The unsigned result has SHA-256 `60420ac7c31c2c485861c3f0438191b9e81ce9e319ea8d95b98fb4bb662da238`. Compared with the RC, it adds seven files under `assets/licenses/`. All 162 existing ZIP entries have identical contents, including the executable code, manifest and resources. Each added file matches its source byte-for-byte. The Trixie container rebuilt the prepared source with the same hash. Its launcher was JDK 21 with the Debian JDK 25 installed for the daemon. The prepared APK also passed the F-Droid binary scan. This hash belongs to the uncommitted preparation build. The stable version and its measured hash appear above.
 
 ## Android smoke test
 
