@@ -1,10 +1,9 @@
 # Licensing audit
 
-**5 December 2026 · Zaman 0.1.0 preparation (code 3).** The dependency audit covers the 143 external release coordinates from the RC. The stable preparation uses the same dependencies. We recovered the original generator for both alert sounds. The owner selected Apache-2.0 for the project’s original code and alert tones. The supplied launcher artwork still needs rights evidence.
 
 ## Project license
 
-The official Apache-2.0 text is in the repository root. It permits use, modification and commercial redistribution, includes an express contributor patent grant, and requires preservation of applicable notices and identification of modified files. Existing third-party components keep their original terms. The supplied launcher artwork awaits a separate rights determination. [Root license](LICENSE) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+The official Apache-2.0 text is in the repository root. It permits use, modification and commercial redistribution, includes an express contributor patent grant, and requires preservation of applicable notices and identification of modified files. Existing third-party components keep their original terms. The launcher and listing artwork are tracked separately below. [Root license](LICENSE) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
 ## Libraries and build tools
 
@@ -51,9 +50,8 @@ cmp "$tone_dir/chime_gentle.wav" app/src/main/res/raw/chime_gentle.wav
 ### What we need for the logo
 
 
-- If you drew it, confirm that you created the artwork and any parts you reused, and that you want the bitmap and its two derived icons released under Apache-2.0. Identify any outside elements, such as a stock icon, illustration or font drawn into the logo.
-- If someone else drew it or it came from a website, send the creator’s name, original source link or file, and the license or written grant that allows the public and downstream redistributors to use, modify and redistribute the artwork, including commercially. Include any required credit.
-- If an AI service generated it, send the service and model if known, approximate date, the terms that applied to that generation, and whether you supplied a reference logo or other artwork. That lets us check the permitted uses and any rights attached to the inputs.
+
+If the image was generated from text alone, record that provenance and the rights Zaman can grant in the two distributed icons. If a reference image was used, record its source and confirm the right to adapt and redistribute it. The F-Droid inclusion policy requires legally redistributable assets. [F-Droid inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/#free-software-requirement)
 
 **Artwork fallback.** If the owner cannot clear the supplied image, a concrete option is the Material Design **Timer** glyph, with its upstream Apache-2.0 attribution retained. Adapt it for the launcher and generate the store icon from the same cleared source. The existing launcher remains in place pending the owner's choice. Before publishing existing Git history or old release downloads, resolve rights to the copies those revisions still distribute. [Upstream glyph](https://github.com/google/material-design-icons/blob/4.0.0/src/image/timer/materialicons/24px.svg) · [Upstream license](https://github.com/google/material-design-icons/blob/4.0.0/LICENSE)
 

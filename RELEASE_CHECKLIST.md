@@ -7,9 +7,8 @@
 | Item | Status |
 | --- | --- |
 | Project license | Apache-2.0 approved. The root license covers the original code and generated alert tones. Existing library and font licenses still apply. [License](LICENSE) |
-| Artwork and audio | Both shipped WAVs match the recovered project generator byte for byte. The supplied launcher logo and derived store icon still need a rights record or a cleared replacement. Replacing them at the tip leaves the old copies in Git history and the tester APK. [Artwork details and fallback](LICENSING_AUDIT.md#what-we-need-for-the-logo) |
 | Permanent Android ID | `io.github.yi435.zaman`, using the GitHub namespace controlled by the owner. The private tester used `com.studytimer.app`. |
-| Distribution and signing | Recommended plan is F-Droid signing as the primary channel. From GitHub, link to the signed F-Droid APK and the F-Droid listing after acceptance. If a GitHub-hosted file is wanted, verify and mirror the exact official APK. [Signing and submission](FDROID_COMPATIBILITY.md#signing-strategy) |
+| Distribution and signing | Approved. F-Droid will build and sign the APK if Zaman is accepted. From GitHub, link to the signed F-Droid APK and the F-Droid listing after acceptance. If a GitHub-hosted file is wanted, verify and mirror the exact official APK. [Signing and submission](FDROID_COMPATIBILITY.md#signing-strategy) |
 
 The tester and stable app can be installed side by side. Save any drafts you want to keep, choose **Settings → Backup & Data → Save Backup** in the tester, and **Restore Backup** in the stable app. Check your sessions before removing the tester. [Android application ID](https://developer.android.com/build/configure-app-module#set-application-id)
 
