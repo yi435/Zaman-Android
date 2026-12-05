@@ -1,15 +1,15 @@
 # F-Droid compatibility
 
-**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The final artwork, public source tag and submission approval are pending. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/io.github.yi435.zaman.yml)
+**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The public source tag and submission approval are pending. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/io.github.yi435.zaman.yml)
 
 ## Inclusion checks
 
 | Requirement | Evidence |
 | --- | --- |
-| Assets | The preparation uses a project vector clock for the Android launcher. The store icon awaits the owner’s artwork. Fonts retain their OFL notices, and original tones are covered by Apache-2.0. [Licensing audit](LICENSING_AUDIT.md) |
+| Assets | The owner’s redraw is used for both the Android launcher and the store icon. Fonts retain their OFL notices, and original tones are covered by Apache-2.0. [Licensing audit](LICENSING_AUDIT.md) |
 | Build inputs | The repository includes the wrapper, version catalog and Room schema. Dependencies resolve from public repositories. The RC built with an empty dependency cache and no local project configuration or release key. The stable version uses the same toolchain and dependencies. |
 | Release runtime | Of 143 external module coordinates, 142 declare or inherit Apache-2.0 and one declares BSD-3-Clause. The binary includes the library and font notices. The release APK requests no internet permission, and the audited runtime contains no tracking or advertising SDK. [Runtime inventory](docs/release-runtime-licenses.tsv) |
-| Store listing | English metadata, code-4 changelog and three screenshots are ready. Add the final 512 × 512 icon before submission. |
+| Store listing | English metadata, code-4 changelog, three screenshots and the 512 × 512 icon are ready. |
 | Public development | The current inclusion policy expects at least three months of active public development unless there is a proven user base, the author maintains other F-Droid apps, or the project was developed for an event. The repository is private. A qualifying start date or exception has yet to be documented. |
 
 F-Droid maintainers assess eligibility and make the final inclusion decision. Record the actual date and links to public development when the project opens. [Inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/) · [Quality criteria](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control) · [Fastlane listing format](https://f-droid.org/en/docs/All_About_Descriptions_Graphics_and_Screenshots/)
@@ -18,7 +18,7 @@ F-Droid maintainers assess eligibility and make the final inclusion decision. Re
 
 | Field | Stable preparation |
 | --- | --- |
-| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `01c95589970485ce36e8d39343f55f451d4fa619` (private) |
+| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `e51d95123dbc2e02c1b011feb6d4f3926dc143d1` (private) |
 | Application and version | `io.github.yi435.zaman` · `1.0.0` · code `4` |
 | Build | `subdir: app`, Gradle release task with no flavor. From the repository root, run `./gradlew clean testDebugUnitTest :app:assembleRelease`. |
 | Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/io.github.yi435.zaman_4.apk`. |

@@ -19,7 +19,7 @@ The source prepared for the first stable release uses application ID `io.github.
    ./gradlew clean testDebugUnitTest assembleDebug assembleRelease
    ```
 
-For a published release, check out its tag before running Gradle. The intended first stable tag is `v1.0.0`. The exact preparation revision is recorded in the [release checklist](../RELEASE_CHECKLIST.md).
+For a published release, check out its tag before running Gradle. The intended first stable tag is `v1.0.0`. The exact preparation revision is recorded in the [release audit](../RELEASE_AUDIT.md).
 
 The first build downloads Gradle and dependencies. The repository contains the wrapper, settings and Room schema. An Android Studio installation, a copied `local.properties` file and production signing credentials are unnecessary. For a cold build Gradle needs access to its distribution and plugin repositories, Google Maven and Maven Central.
 

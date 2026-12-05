@@ -1,5 +1,5 @@
-# Disabled private draft. Confirm the final public source and artwork before submission.
-Disabled: Awaiting final artwork, public source and submission approval
+# Disabled private draft. Pin the public release before submission.
+Disabled: Awaiting public release and submission approval
 
 Categories:
   - Science & Education
@@ -16,7 +16,7 @@ Repo: https://github.com/yi435/Zaman.git
 Builds:
   - versionName: 1.0.0
     versionCode: 4
-    commit: 01c95589970485ce36e8d39343f55f451d4fa619
+    commit: e51d95123dbc2e02c1b011feb6d4f3926dc143d1
     subdir: app
     sudo:
       - apt-get update

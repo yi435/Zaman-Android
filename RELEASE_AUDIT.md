@@ -1,11 +1,18 @@
 # Zaman release audit
 
-## Current 1.0.0 preparation
+## 1.0.0 with final artwork
+
+- Source `e51d95123dbc2e02c1b011feb6d4f3926dc143d1` builds `io.github.yi435.zaman` version `1.0.0` (code `4`). The APK contains the owner’s redrawn launcher art pixel for pixel. The original artwork and the 512 × 512 listing icon are in the repository. [Artwork source and terms](LICENSING_AUDIT.md#final-artwork)
+- A clean Gradle build passed 121 unit tests. The release manifest has no internet permission. Unsigned APK SHA-256 `832ef9359b810de683871d20df8f208594e0aa1b9c8ded73da37073ca89f682b`.
+- A test-signed release copy cold-launched on Android 15. Start, Pause, Resume and Finish worked and produced a session draft. A local enabled copy of the F-Droid recipe passed metadata lint and the source and APK scans. Its unsigned APK matched the Gradle output byte for byte.
+- GitHub’s private repository still serves the retired PNGs by old object ID to authenticated requests. The current source and reachable history contain the owner’s redraw and the earlier project vector. Choose the public repository before setting up the source tag. [Release checklist](RELEASE_CHECKLIST.md)
+
+## Earlier 1.0.0 preparation
 
 - Verified source `01c95589970485ce36e8d39343f55f451d4fa619`, package `io.github.yi435.zaman`, version `1.0.0`, code `4`. The release manifest requests no internet permission and resolves the launcher foreground to the project’s earlier vector clock.
 - A clean Gradle build passed all 121 unit tests across 16 suites and assembled the unsigned APK. SHA-256 `74887332e4cd01d274f748f9a31176ae2a8d48650984c1305d01e25771f0ca5e`. A test-signed copy installed and cold-launched on Android 15. The current F-Droid draft parsed and passed metadata lint in a local enabled copy. fdroidserver built the same pinned source, passed the source and APK scans, and produced a byte-identical unsigned APK.
 - The tester release and tag were removed. The retired PNGs were removed from reachable Git history while preserving the development commits and their authorship. A fresh clone from GitHub contained neither retired PNG and the local object database no longer contains them. GitHub still returned the unreachable objects when requested by their IDs with authenticated access. [GitHub history cleanup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
-- Add the owner’s launcher and store icons before publication, then rerun verification at the public tag. [Release and submission checklist](RELEASE_CHECKLIST.md)
+- This preparation preceded the owner’s final artwork. [Release and submission checklist](RELEASE_CHECKLIST.md)
 
 ## Earlier 0.1.0 rehearsal
 
