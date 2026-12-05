@@ -5,7 +5,7 @@ The private preparation is **1.0.0**, version code **4**, with application ID `i
 ## GitHub release
 
 1. Add the owner’s original launcher artwork and a 512 × 512 Fastlane PNG. Verify the circular crop and keep the editable source and licensing record. The preparation uses the project’s earlier vector clock. [Artwork paths](LICENSING_AUDIT.md#final-artwork)
-2. Review public Git details. Earlier commits still contain a personal author email and local machine paths in old documents. The private tester release and tag were removed. Testers with the old app installed can export a backup and restore it into the new app.
+2. Review public Git details. Earlier commits still contain a personal author email and local machine paths in old documents. The private tester release and tag were removed. GitHub still serves the unreachable artwork by its old IDs to authenticated requests. To keep those copies private, publish the cleaned history from a fresh repository and leave this one private, or recheck the old objects before changing this repository’s visibility. Testers with the old app installed can export a backup and restore it into the new app.
 3. Date the stable changelog and verify version `1.0.0`, code `4`, the English listing, screenshots and `fastlane/metadata/android/en-US/changelogs/4.txt`. Clean-build and smoke-test the exact source with the final artwork. [Build instructions](docs/BUILDING.md)
 4. With publication approval, make the repository public and create the source release from the annotated tag `v1.0.0`. Record when public development begins. Once F-Droid lists Zaman, link to its signed APK from the GitHub release.
 
