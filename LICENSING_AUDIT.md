@@ -1,14 +1,10 @@
 # Licensing audit
 
-**5 December 2026 · Zaman 0.1.0 preparation (code 3).** The dependency audit covers the 143 external release coordinates from the RC. The stable preparation uses the same dependencies. We recovered the original generator for both alert sounds. The overall project grant awaits the owner's decision. The supplied launcher artwork still needs rights evidence.
+**5 December 2026 · Zaman 0.1.0 preparation (code 3).** The dependency audit covers the 143 external release coordinates from the RC. The stable preparation uses the same dependencies. We recovered the original generator for both alert sounds. The owner selected Apache-2.0 for the project’s original code and alert tones. The supplied launcher artwork still needs rights evidence.
 
-## License decision for the owner
+## Project license
 
-**We recommend Apache-2.0 for the original code and other work you own.** It permits use, modification and commercial redistribution. Contributors grant an express patent license for their contributions, with termination in the patent-litigation circumstances described in section 3. Redistributors must preserve applicable notices, provide the license and identify modified files. Where an upstream NOTICE applies, its attribution requirements carry forward. [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
-
-**MIT** also permits modification, commercial use and redistribution. It is shorter and requires retaining the copyright and permission notice. It has no express patent grant. Both licenses disclaim warranties and allow downstream proprietary derivatives. The choice concerns the owner's work. Third-party copyrights, font license terms and applicable notices travel with those components under either choice. [MIT text](https://opensource.org/license/mit)
-
-A reviewable patch creates the root `LICENSE` with the official unmodified Apache-2.0 text. Inspect it with `git apply --check docs/proposed-root-license.patch`. After explicit owner approval, apply it, state in the README that it covers the original code, project-generated tones and other project-owned materials, and retain all third-party licenses. The proposed SPDX field in the disabled F-Droid draft takes effect for submission only when that grant exists at its source pin. [Proposed root LICENSE](docs/proposed-root-license.patch)
+The official Apache-2.0 text is in the repository root. It permits use, modification and commercial redistribution, includes an express contributor patent grant, and requires preservation of applicable notices and identification of modified files. Existing third-party components keep their original terms. The supplied launcher artwork awaits a separate rights determination. [Root license](LICENSE) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
 ## Libraries and build tools
 
@@ -30,7 +26,7 @@ The release runtime graph was resolved from the tag and checked against its Mave
 | Comfortaa 3.105, regular and semibold | Copyright of the Comfortaa project authors, OFL-1.1, reserved font name Comfortaa. |
 | Liberation Mono 2.1.5, regular and bold | Copyright notices for Google and Red Hat, OFL-1.1, reserved names listed in the supplied license. |
 | STIX Two Text 2.13 b171, regular, medium and semibold | Copyright of the STIX Fonts Project Authors, OFL-1.1. Preserve the supplied reserved-name and trademark notices. |
-| `bell_soft.wav` and `chime_gentle.wav` | The original project command from 29 November 2026 at 03:17 UTC synthesizes both mono, 16-bit, 22,050 Hz files from sine waves and envelopes using Python's standard library. A replay produced byte-identical files. They need no third-party samples or recording license. Include them in the proposed grant for original project material. [Recovered generator](docs/assets/generate_alert_tones.py) |
+| `bell_soft.wav` and `chime_gentle.wav` | The original project command from 29 November 2026 at 03:17 UTC synthesizes both mono, 16-bit, 22,050 Hz files from sine waves and envelopes using Python's standard library. A replay produced byte-identical files. They need no third-party samples or recording license. The project’s Apache-2.0 grant covers these original tones. [Recovered generator](docs/assets/generate_alert_tones.py) |
 | Three phone screenshots | The repository screenshots show Zaman's timer, clock and example study data. Their Fastlane copies match byte-for-byte. They show no imported photo or personal notes. Include the project's permission to redistribute the screenshots with the public listing. |
 | Built-in clock backgrounds and system sounds | Preset backgrounds are drawn by the app. The system alert choice refers to Android's sound. Photos and sounds imported by users stay outside the distributed APK. |
 
@@ -51,6 +47,13 @@ cmp "$tone_dir/chime_gentle.wav" app/src/main/res/raw/chime_gentle.wav
 | --- | --- |
 | Soft bell | `d3af2c1556f3ec5f844950c600e19496d77e5b78838186f67c916b28f8b9465a` |
 | Gentle chime | `ff6a5b0cb8d141a889e22e38ed7db5c35ca0db10ddf9ba4ff7bdbfc575e2a361` |
+
+### What we need for the logo
+
+
+- If you drew it, confirm that you created the artwork and any parts you reused, and that you want the bitmap and its two derived icons released under Apache-2.0. Identify any outside elements, such as a stock icon, illustration or font drawn into the logo.
+- If someone else drew it or it came from a website, send the creator’s name, original source link or file, and the license or written grant that allows the public and downstream redistributors to use, modify and redistribute the artwork, including commercially. Include any required credit.
+- If an AI service generated it, send the service and model if known, approximate date, the terms that applied to that generation, and whether you supplied a reference logo or other artwork. That lets us check the permitted uses and any rights attached to the inputs.
 
 **Artwork fallback.** If the owner cannot clear the supplied image, a concrete option is the Material Design **Timer** glyph, with its upstream Apache-2.0 attribution retained. Adapt it for the launcher and generate the store icon from the same cleared source. The existing launcher remains in place pending the owner's choice. Before publishing existing Git history or old release downloads, resolve rights to the copies those revisions still distribute. [Upstream glyph](https://github.com/google/material-design-icons/blob/4.0.0/src/image/timer/materialicons/24px.svg) · [Upstream license](https://github.com/google/material-design-icons/blob/4.0.0/LICENSE)
 

@@ -10,8 +10,12 @@ Pause from the notification or use the floating clock while reading in another a
 
 ## Install
 
-Build a debug APK from source to try Zaman today. GitHub hosts the source. F-Droid is the planned download for signed releases once the app is accepted.
+Build a debug APK from source to try Zaman today. Once Zaman is listed, the GitHub release page will link to the signed F-Droid download.
 
 [Build from source](docs/BUILDING.md) · [Release notes](CHANGELOG.md) · [Privacy](PRIVACY.md)
+
+## License
+
+Zaman's original code and alert tones are licensed under [Apache-2.0](LICENSE). Third-party components retain their own [license terms](LICENSES). See the [asset audit](LICENSING_AUDIT.md#fonts-sounds-and-artwork) for the launcher and listing artwork.
 
 Zaman was built with AI assistance.

@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.studytimer.app"
+        applicationId = "io.github.yi435.zaman"
         minSdk = 26
         targetSdk = 35
         versionCode = 3
