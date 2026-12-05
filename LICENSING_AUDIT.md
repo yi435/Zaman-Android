@@ -1,5 +1,6 @@
 # Licensing audit
 
+**Zaman 1.0.0 (code 4).** This preparation uses the dependency, font and audio inventory from the earlier audit.
 
 ## Project license
 
@@ -47,13 +48,9 @@ cmp "$tone_dir/chime_gentle.wav" app/src/main/res/raw/chime_gentle.wav
 | Soft bell | `d3af2c1556f3ec5f844950c600e19496d77e5b78838186f67c916b28f8b9465a` |
 | Gentle chime | `ff6a5b0cb8d141a889e22e38ed7db5c35ca0db10ddf9ba4ff7bdbfc575e2a361` |
 
-### What we need for the logo
+### Final artwork
 
-
-
-If the image was generated from text alone, record that provenance and the rights Zaman can grant in the two distributed icons. If a reference image was used, record its source and confirm the right to adapt and redistribute it. The F-Droid inclusion policy requires legally redistributable assets. [F-Droid inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/#free-software-requirement)
-
-**Artwork fallback.** If the owner cannot clear the supplied image, a concrete option is the Material Design **Timer** glyph, with its upstream Apache-2.0 attribution retained. Adapt it for the launcher and generate the store icon from the same cleared source. The existing launcher remains in place pending the owner's choice. Before publishing existing Git history or old release downloads, resolve rights to the copies those revisions still distribute. [Upstream glyph](https://github.com/google/material-design-icons/blob/4.0.0/src/image/timer/materialicons/24px.svg) · [Upstream license](https://github.com/google/material-design-icons/blob/4.0.0/LICENSE)
+Android uses Zaman’s earlier vector clock during release preparation. Add the owner’s original artwork in the adaptive-icon foreground and a 512 × 512 PNG at `fastlane/metadata/android/en-US/images/icon.png` before publishing. Keep the editable source and record the license for the artwork and any third-party elements. [F-Droid inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/#free-software-requirement)
 
 ## Notices in the binary
 
