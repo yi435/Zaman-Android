@@ -1,14 +1,15 @@
 # F-Droid compatibility
 
-**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 0.1.0, version code 3. The project license is Apache-2.0. Public availability, launcher rights and the owner’s submission approval are outstanding. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/io.github.yi435.zaman.yml)
+**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The final artwork, public source tag and submission approval are pending. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/io.github.yi435.zaman.yml)
 
 ## Inclusion checks
 
 | Requirement | Evidence |
 | --- | --- |
+| Assets | The preparation uses a project vector clock for the Android launcher. The store icon awaits the owner’s artwork. Fonts retain their OFL notices, and original tones are covered by Apache-2.0. [Licensing audit](LICENSING_AUDIT.md) |
 | Build inputs | The repository includes the wrapper, version catalog and Room schema. Dependencies resolve from public repositories. The RC built with an empty dependency cache and no local project configuration or release key. The stable version uses the same toolchain and dependencies. |
 | Release runtime | Of 143 external module coordinates, 142 declare or inherit Apache-2.0 and one declares BSD-3-Clause. The binary includes the library and font notices. The release APK requests no internet permission, and the audited runtime contains no tracking or advertising SDK. [Runtime inventory](docs/release-runtime-licenses.tsv) |
-| Store listing | fdroidserver imported the English title, summary, description, code-3 release notes, 512 × 512 icon and three 720 × 1600 screenshots from the pinned source. The screenshots match the three README images byte for byte. |
+| Store listing | English metadata, code-4 changelog and three screenshots are ready. Add the final 512 × 512 icon before submission. |
 | Public development | The current inclusion policy expects at least three months of active public development unless there is a proven user base, the author maintains other F-Droid apps, or the project was developed for an event. The repository is private. A qualifying start date or exception has yet to be documented. |
 
 F-Droid maintainers assess eligibility and make the final inclusion decision. Record the actual date and links to public development when the project opens. [Inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/) · [Quality criteria](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control) · [Fastlane listing format](https://f-droid.org/en/docs/All_About_Descriptions_Graphics_and_Screenshots/)
@@ -17,10 +18,10 @@ F-Droid maintainers assess eligibility and make the final inclusion decision. Re
 
 | Field | Stable preparation |
 | --- | --- |
-| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `724a66f4c5856ff306033f2c0538367beab723b5` (private) |
-| Application and version | `io.github.yi435.zaman` · `0.1.0` · code `3` |
+| Repository and Git pin | `https://github.com/yi435/Zaman.git` · `01c95589970485ce36e8d39343f55f451d4fa619` (private) |
+| Application and version | `io.github.yi435.zaman` · `1.0.0` · code `4` |
 | Build | `subdir: app`, Gradle release task with no flavor. From the repository root, run `./gradlew clean testDebugUnitTest :app:assembleRelease`. |
-| Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/io.github.yi435.zaman_3.apk`. |
+| Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/io.github.yi435.zaman_4.apk`. |
 | Build host | OpenJDK 25, Gradle 9.4.1, Android Platform 35 and Build Tools 36.0.0. No application-specific NDK build. |
 
 AGP 9.1.1 lists minimum Gradle 9.3.1, JDK 17, Build Tools 36.0.0 and built-in Kotlin 2.2.10. Zaman pins the Gradle **daemon** to 25. Gradle supports running on Java 25 from 9.1.0. F-Droid documents JDK 25 on Debian Trixie. Its fdroiddata CI uses the Trixie buildserver image. The draft installs Debian's headless JDK 25 so the daemon can use a local JDK without following its Foojay download URLs. The project targets Java 17 bytecode. No AGP, Kotlin or SDK upgrade is required by these checks. [AGP compatibility](https://developer.android.com/build/releases/agp-9-1-0-release-notes) · [Gradle compatibility](https://docs.gradle.org/9.4.1/userguide/compatibility.html) · [F-Droid toolchains](https://f-droid.org/en/docs/Reproducible_Builds/) · [Debian package](https://packages.debian.org/trixie/openjdk-25-jdk-headless) · [fdroiddata CI](https://gitlab.com/fdroid/fdroiddata/-/blob/master/.gitlab-ci.yml)
@@ -32,14 +33,14 @@ The tracked recipe stays disabled. Test an enabled copy in a local fdroiddata ch
 ```sh
 fdroid readmeta
 fdroid lint io.github.yi435.zaman
-fdroid build --test --no-tarball --scan-binary --stop io.github.yi435.zaman:3
+fdroid build --test --no-tarball --scan-binary --stop io.github.yi435.zaman:4
 ```
 
-For the private rehearsal, a temporary Git URL rewrite supplied the exact commit from a local mirror. The recipe retained its production repository URL. The host already had JDK 25 and skipped the two VM-only apt commands. An enabled copy parsed, passed lint and built with fdroidserver 2.4.6. Its unsigned APK matched the Gradle build from the same Git revision byte for byte. See the release audit for evidence by revision. [Release evidence](RELEASE_AUDIT.md) · [Build metadata reference](https://f-droid.org/en/docs/Build_Metadata_Reference/)
+For the private rehearsal, a temporary Git URL rewrite supplied the exact commit from a local mirror. The recipe retained its production repository URL. The host already had JDK 25 and skipped the two VM-only apt commands. An enabled copy parsed, passed lint and built with fdroidserver 2.4.6. See the release audit for build evidence by revision. [Release evidence](RELEASE_AUDIT.md) · [Build metadata reference](https://f-droid.org/en/docs/Build_Metadata_Reference/)
 
 ### Release candidate reproducibility and signing rehearsal
 
-On the same physical machine, a fresh copy of the **official fdroiddata Trixie CI image** built the RC tag `v0.1.0-rc.1` using Debian OpenJDK 25.0.5.1, newly installed Android Platform 35 and Build Tools 36.0.0, and `gradlew-fdroid` at `ac23ffb5285c0c0961a677e310dd58ef90531057`. The image digest was `sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2`. The unsigned SHA-256 matched the host builds. This was a local run of the CI image. A second build with the seven new notice files also matched the prepared host APK. Launching the wrapper from Java 21 with Debian JDK 25 installed verified that the daemon criteria work without changing the system default. An official F-Droid submission or production build has not occurred.
+On the same physical machine, a fresh copy of the **official fdroiddata Trixie CI image** built an earlier private release candidate using Debian OpenJDK 25.0.5.1, newly installed Android Platform 35 and Build Tools 36.0.0, and `gradlew-fdroid` at `ac23ffb5285c0c0961a677e310dd58ef90531057`. The image digest was `sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2`. The unsigned SHA-256 matched the host builds. This was a local run of the CI image. A second build with the seven new notice files also matched the prepared host APK. Launching the wrapper from Java 21 with Debian JDK 25 installed verified that the daemon criteria work without changing the system default. An official F-Droid submission or production build has not occurred.
 
 Signing details mattered even with identical unsigned bytes. A temporary copy signed with Build Tools 36.0.0 defaults installed on the emulator, but fdroidserver's signature copier rejected its v1 compression. A v2/v3-only trial with default ZIP realignment also failed verification. With the **same existing test key**, `--v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --alignment-preserved true`, fdroidserver's `verify_apks` succeeded against **both** the local F-Droid output and the clean Debian build. These were scratch artifacts. Record signing tool/version and alignment settings if the owner chooses developer signing. [F-Droid notes on apksigner](https://f-droid.org/en/docs/Reproducible_Builds/)
 

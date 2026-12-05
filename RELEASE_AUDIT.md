@@ -1,12 +1,19 @@
 # Zaman release audit
 
-## Current stable preparation
+## Current 1.0.0 preparation
 
-- Source `724a66f4c5856ff306033f2c0538367beab723b5` contains the approved Apache-2.0 license and application ID `io.github.yi435.zaman`. The APK reports version `0.1.0` (code `3`), minimum API 26 and target API 35. The manifest uses the new ID for provider authorities and the app-specific signature permission. It requests no internet permission.
+- Verified source `01c95589970485ce36e8d39343f55f451d4fa619`, package `io.github.yi435.zaman`, version `1.0.0`, code `4`. The release manifest requests no internet permission and resolves the launcher foreground to the project’s earlier vector clock.
+- A clean Gradle build passed all 121 unit tests across 16 suites and assembled the unsigned APK. SHA-256 `74887332e4cd01d274f748f9a31176ae2a8d48650984c1305d01e25771f0ca5e`. The current F-Droid draft parsed and passed metadata lint in a local enabled copy.
+- The tester release and tag were removed. The retired PNGs were removed from reachable Git history while preserving the development commits and their authorship. GitHub can retain unreachable objects by their old IDs. [GitHub history cleanup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+- Add the owner’s launcher and store icons before publication, then rerun verification at the public tag. [Release and submission checklist](RELEASE_CHECKLIST.md)
+
+## Earlier 0.1.0 rehearsal
+
+- The original private revision contains the approved Apache-2.0 license and application ID `io.github.yi435.zaman`. The APK reports version `0.1.0` (code `3`), minimum API 26 and target API 35. The manifest uses the new ID for provider authorities and the app-specific signature permission. It requests no internet permission.
 - Ran `./gradlew clean testDebugUnitTest :app:assembleDebug :app:assembleRelease --offline --no-daemon --no-build-cache --no-configuration-cache --console=plain`. All 121 unit tests passed across 16 suites. This run preceded the source commit and AGP embedded its parent revision.
 - fdroidserver 2.4.6 linted an enabled copy of the recipe against the upstream categories. Its local source build and source and binary scans passed. The first Gradle APK differed only in the embedded Git revision. Once Gradle and F-Droid built the same commit, the unsigned APKs matched byte for byte (SHA-256 `982b89583572e9c9c9cc6b8993d684f0ceddc976d1b58846fcfa670a55a71231`). The F-Droid rehearsal used a private Git mirror and the host’s installed JDK 25.
 - On Android 15, installed the private 0.1.0 RC and the new ID side by side. Saved a timed session in the old app, exported it with Android’s file picker and restored it in the new app. Stats showed the original four-second session.
-- The exact F-Droid and Google Play listing checks for the new ID returned HTTP 404. The private source is now pinned in the disabled recipe. After clearing the artwork, build and verify the final public tag from an anonymous clone.
+- The exact F-Droid and Google Play listing checks for the new ID returned HTTP 404. The recipe has since been updated for 1.0.0.
 
 [Current release checklist](RELEASE_CHECKLIST.md) · [F-Droid recipe](fdroid/metadata/io.github.yi435.zaman.yml)
 
@@ -14,27 +21,27 @@
 
 | Item | Verified on the private preparation commit |
 | --- | --- |
-| Source and version | `58239276ee439719819d3ce64550da96e124f5a4`, `com.studytimer.app`, version `0.1.0`, code `3`. The application source and dependencies match the RC. The Android project diff consists of version fields and seven third-party notices. |
+| Source and version | the original private revision, `com.studytimer.app`, version `0.1.0`, code `3`. The application source and dependencies match the RC. The Android project diff consists of version fields and seven third-party notices. |
 | Clean build | From a separate checkout, ran `./gradlew clean testDebugUnitTest :app:assembleRelease --offline --no-daemon --no-build-cache --no-configuration-cache` with JDK 25 and the previously populated dependency cache. All 121 tests across 16 suites passed, with zero skipped. Unsigned APK SHA-256 `fb760a2a5f0025b3a1957b56b191fecaee173f61d5841fd6e9ac506c1e980d35`. |
 | F-Droid rehearsal | fdroidserver 2.4.6 linted an enabled copy, built the pinned stable source through its own Gradle wrapper, and passed its source and APK scans. The 15,040,494-byte result matched the Gradle APK exactly. The local host provided JDK 25 and a private Git mirror. |
 | Android smoke test | Installed a temporary copy of the stable release variant signed with the existing debug certificate on a disposable Android 15 emulator. It cold-launched and executed Start, Pause, Resume and Finish. Finish returned the clock to zero and created one unsaved draft. |
 | APK inspection | The built manifest reports the ID and version above and target API 35. Its permissions are exact alarms, boot completion, notifications and the app-specific signature permission. The archive contains both WAVs and all seven notices. |
 | Listing and privacy | fdroidserver imported the stable English listing and three screenshots. The shots show a timer, full-screen clock and sample study statistics. Checked the privacy statement against manifest permissions, backup exclusions, the file picker, backup codec, timer repository and Android notification code. Erasing study data keeps the daily target. |
 | Assets | Both alert sounds match the recovered project generator byte for byte. At this revision, the project license and logo rights were still pending. [Licensing audit](LICENSING_AUDIT.md) |
-| History | Gitleaks 8.30.1 scanned all local refs with full history and redaction. It found no recognized secrets. A complementary pattern and filename check also covered removed blobs. Commit metadata contains one personal email identity, and older documents contain local machine paths. The private tester prerelease still has an APK attachment. Review those exposures before changing repository visibility. |
+| History | Gitleaks 8.30.1 scanned all local refs with full history and redaction. It found no recognized secrets. A complementary pattern and filename check also covered removed blobs. Commit metadata contains one personal email identity, and older documents contain local machine paths. At that time, the private prerelease still carried its APK. Review those exposures before changing repository visibility. |
 
 This was the original private draft pin. Refer to the current preparation above for the new ID and draft. [Owner decisions and release steps](RELEASE_CHECKLIST.md) · [Build recipe and signing](FDROID_COMPATIBILITY.md)
 
 ## Historical RC evidence · 5 December 2026
 
-The following measurements refer to the private `v0.1.0-rc.1` release candidate and the notice-only rehearsal that followed it.
+The following measurements record the retired private release candidate and the notice-only rehearsal that followed it. Its release and tag have been removed.
 
 ## Source, identity and versions
 
 | Item | Verified value |
 | --- | --- |
 | Repository | `https://github.com/yi435/Zaman`, private, default branch `main` |
-| Source | `v0.1.0-rc.1` → `2a903e2674614ce7fc08ce612ea7239f4344affb` |
+| Source | `v0.1.0-rc.1` (retired) |
 | History at audit | 17 reachable commits, one annotated tag, one GitHub prerelease with a debug-signed tester APK |
 | Package ID and namespace | `com.studytimer.app` in Gradle and the built APK |
 | App version | `0.1.0-rc.1`, code `2` in Gradle and the APK |
