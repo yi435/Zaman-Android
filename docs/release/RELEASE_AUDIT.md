@@ -26,7 +26,7 @@ The standalone `yi435/Zaman-Android` repository uses cleaned history. Its privat
 - On Android 15, installed the private 0.1.0 RC and the new ID side by side. Saved a timed session in the old app, exported it with Android’s file picker and restored it in the new app. Stats showed the original four-second session.
 - The exact F-Droid and Google Play listing checks for the new ID returned HTTP 404. The recipe has since been updated for 1.0.0.
 
-[Current release checklist](RELEASE_CHECKLIST.md) · [F-Droid recipe](fdroid/metadata/io.github.yi435.zaman.yml)
+[Current release checklist](RELEASE_CHECKLIST.md) · [F-Droid recipe](../../fdroid/metadata/io.github.yi435.zaman.yml)
 
 ## Earlier stable preparation · 5 December 2026
 
@@ -80,7 +80,7 @@ Two separate clean clones used the tag above, Android SDK Platform 35, Build Too
 
 All four unsigned APKs were **15,025,720 bytes** with SHA-256 `d11b14add8fd41605020c31c58755d155a77b673c844d5022b1523f5489d0f39`. Runs A and B also had identical contents across all 162 ZIP entries. These hashes identify the audited unsigned artifact. The older downloadable debug APK is a different artifact.
 
-AGP's release-critical lint tasks ran during assembly. The cold build printed a host Android SDK XML-version warning and completed. The app's tests exercise the timer engine, session validation, statistics, goals, backup parsing and rollback, alert and PiP decisions, among other domain logic. There are no app-owned instrumentation tests under `app/src/androidTest`. [Build and install instructions](docs/BUILDING.md)
+AGP's release-critical lint tasks ran during assembly. The cold build printed a host Android SDK XML-version warning and completed. The app's tests exercise the timer engine, session validation, statistics, goals, backup parsing and rollback, alert and PiP decisions, among other domain logic. There are no app-owned instrumentation tests under `app/src/androidTest`. [Build and install instructions](../BUILDING.md)
 
 ## RC rehearsal with third-party notices
 
@@ -108,11 +108,11 @@ Inspection covered the Kotlin source, release dependency graph, resources and th
 
 The release manifest has no internet, advertising ID, broad file access, foreground-service or overlay permission. An app-source search found the GitHub Settings link, which opens an external browser. The resolved graph and F-Droid binary scan found no advertising, proprietary tracking or analytics SDK. Gradle downloads are build-time traffic.
 
-The timer-action and alarm receivers are private. The boot and exact-alarm change receivers check the broadcast action. The launcher activity is exported. AndroidX's exported profile installer receiver requires `android.permission.DUMP`. The sound FileProvider grants access to individual private sound files. Room's service and AndroidX's initialization provider are private. Backup XML excludes app data from automatic cloud and device-transfer backup. Manual JSON exports are readable by whoever can access the chosen destination. [Privacy details](PRIVACY.md)
+The timer-action and alarm receivers are private. The boot and exact-alarm change receivers check the broadcast action. The launcher activity is exported. AndroidX's exported profile installer receiver requires `android.permission.DUMP`. The sound FileProvider grants access to individual private sound files. Room's service and AndroidX's initialization provider are private. Backup XML excludes app data from automatic cloud and device-transfer backup. Manual JSON exports are readable by whoever can access the chosen destination. [Privacy details](../../PRIVACY.md)
 
 ## Dependencies, assets and source history
 
-The resolved `releaseRuntimeClasspath` contained 143 external module coordinates, including BOMs and multiplatform metadata. Direct POMs declared Apache-2.0 for 141. Guava's `listenablefuture:1.0` inherits Apache-2.0 from `guava-parent:26.0-android`. AndroidX's repackaged protobuf declared BSD-3-Clause. AndroidX Graphics Path and DataStore contribute native libraries for four ABIs. No app CMake/NDK task or bundled SDK is in the source tree. License texts, asset provenance and outstanding distribution obligations are recorded separately. [Resolved runtime inventory](docs/release-runtime-licenses.tsv) · [Licensing audit](LICENSING_AUDIT.md)
+The resolved `releaseRuntimeClasspath` contained 143 external module coordinates, including BOMs and multiplatform metadata. Direct POMs declared Apache-2.0 for 141. Guava's `listenablefuture:1.0` inherits Apache-2.0 from `guava-parent:26.0-android`. AndroidX's repackaged protobuf declared BSD-3-Clause. AndroidX Graphics Path and DataStore contribute native libraries for four ABIs. No app CMake/NDK task or bundled SDK is in the source tree. License texts, asset provenance and outstanding distribution obligations are recorded separately. [Resolved runtime inventory](../release-runtime-licenses.tsv) · [Licensing audit](LICENSING_AUDIT.md)
 
 A pattern and filename review of **294 unique reachable Git blobs** (8,560,950 bytes), including removed files, found no matches for common private-key blocks, key stores, cloud/GitHub/Slack/API tokens, or quoted credential assignments. Arbitrary secret formats, ignored files and outside services fall outside that scan. Earlier documentation includes local paths and author information that will become visible with the Git history. No history rewrite was performed.
 

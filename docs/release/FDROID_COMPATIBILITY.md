@@ -1,6 +1,6 @@
 # F-Droid compatibility
 
-**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The public source tag and submission approval are pending. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](fdroid/metadata/io.github.yi435.zaman.yml)
+**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The public source tag and submission approval are pending. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](../../fdroid/metadata/io.github.yi435.zaman.yml)
 
 ## Inclusion checks
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | Assets | The owner’s redraw is used for both the Android launcher and the store icon. Fonts retain their OFL notices, and original tones are covered by Apache-2.0. [Licensing audit](LICENSING_AUDIT.md) |
 | Build inputs | The repository includes the wrapper, version catalog and Room schema. Dependencies resolve from public repositories. The RC built with an empty dependency cache and no local project configuration or release key. The stable version uses the same toolchain and dependencies. |
-| Release runtime | Of 143 external module coordinates, 142 declare or inherit Apache-2.0 and one declares BSD-3-Clause. The binary includes the library and font notices. The release APK requests no internet permission, and the audited runtime contains no tracking or advertising SDK. [Runtime inventory](docs/release-runtime-licenses.tsv) |
+| Release runtime | Of 143 external module coordinates, 142 declare or inherit Apache-2.0 and one declares BSD-3-Clause. The binary includes the library and font notices. The release APK requests no internet permission, and the audited runtime contains no tracking or advertising SDK. [Runtime inventory](../release-runtime-licenses.tsv) |
 | Store listing | English metadata, code-4 changelog, three screenshots and the 512 × 512 icon are ready. |
 | Public development | The current inclusion policy expects at least three months of active public development unless there is a proven user base, the author maintains other F-Droid apps, or the project was developed for an event. The repository is private. A qualifying start date or exception has yet to be documented. |
 
@@ -58,6 +58,18 @@ Signing details mattered even with identical unsigned bytes. A temporary copy si
 Goodtime’s GitHub README links to F-Droid. Its `3.3.0` GitHub release has source archives and no APK attachment, and its fdroiddata recipe builds the `fdroid` Gradle variant from source without upstream binary verification fields. Zaman can use the same setup and add a direct APK link from GitHub once listed. [Goodtime](https://github.com/adrcotfas/goodtime) · [Goodtime 3.3.0](https://github.com/adrcotfas/goodtime/releases/tag/3.3.0) · [Goodtime F-Droid recipe](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/com.apps.adrcotfas.goodtime.yml)
 
 If a signed GitHub APK must be available **before** F-Droid accepts Zaman, decide on developer signing before publishing the first APK. Keep the production key backed up and offline. F-Droid must independently rebuild and verify each release to publish under the same signature. A separately signed developer build and an F-Droid-signed build would need a backup, reinstall and restore to switch. [F-Droid reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/)
+
+## Additional distribution channels
+
+| Channel | What Zaman would need |
+| --- | --- |
+| Obtainium via F-Droid | When the official listing is live, users can add its package-page URL in Obtainium. Obtainium follows the listing and installs its signed APK. There is no separate approval or app catalog submission for that setup. |
+| Obtainium via GitHub Releases | Attach one installable APK to the matching public release. With the approved F-Droid signing plan, copy the exact F-Droid-signed APK after publication, verify the file hash and signer, and keep its signature. Users can add the GitHub repository URL in Obtainium. |
+| IzzyOnDroid | IzzyOnDroid requires public libre source, Fastlane metadata and upstream release-key-signed APKs. It prefers APKs attached to tagged releases and uses a 30 MB size guideline. Zaman’s audited unsigned APK was about 15 MB. Its published AI policy generally rejects apps whose code includes generative AI output. Zaman’s documented AI-assisted development makes acceptance unlikely. An F-Droid-signed mirror does not meet the ordinary developer-signing requirement. |
+
+[Obtainium sources](https://wiki.obtainium.imranr.dev/sources/) · [IzzyOnDroid inclusion and AI policies](https://izzyondroid.org/docs/general/AppInclusionPolicy/)
+
+**Recommended path.** Keep F-Droid signing and support Obtainium through the official listing first. Attach the same signed APK to GitHub Releases if users want to follow that source. A developer-signed APK for earlier GitHub installs would require approval of a different signing strategy. To let those early installations update from F-Droid, use F-Droid’s reproducible upstream-signature path and verify it before publishing the first production APK. [F-Droid reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/)
 
 ## Submission
 

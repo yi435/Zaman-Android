@@ -4,11 +4,11 @@
 
 ## Project license
 
-The official Apache-2.0 text is in the repository root. It permits use, modification and commercial redistribution, includes an express contributor patent grant, and requires preservation of applicable notices and identification of modified files. Existing third-party components keep their original terms. The launcher and listing artwork are tracked separately below. [Root license](LICENSE) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+The official Apache-2.0 text is in the repository root. It permits use, modification and commercial redistribution, includes an express contributor patent grant, and requires preservation of applicable notices and identification of modified files. Existing third-party components keep their original terms. The launcher and listing artwork are tracked separately below. [Root license](../../LICENSE) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
 ## Libraries and build tools
 
-The release runtime graph was resolved from the tag and checked against its Maven POMs, including parents where needed. The count includes BOMs, metadata modules and platform-specific variants. It counts coordinates, not 143 distinct shipped libraries. [Full inventory with evidence for each coordinate](docs/release-runtime-licenses.tsv)
+The release runtime graph was resolved from the tag and checked against its Maven POMs, including parents where needed. The count includes BOMs, metadata modules and platform-specific variants. It counts coordinates, not 143 distinct shipped libraries. [Full inventory with evidence for each coordinate](../release-runtime-licenses.tsv)
 
 | Component | Finding |
 | --- | --- |
@@ -26,11 +26,11 @@ The release runtime graph was resolved from the tag and checked against its Mave
 | Comfortaa 3.105, regular and semibold | Copyright of the Comfortaa project authors, OFL-1.1, reserved font name Comfortaa. |
 | Liberation Mono 2.1.5, regular and bold | Copyright notices for Google and Red Hat, OFL-1.1, reserved names listed in the supplied license. |
 | STIX Two Text 2.13 b171, regular, medium and semibold | Copyright of the STIX Fonts Project Authors, OFL-1.1. Preserve the supplied reserved-name and trademark notices. |
-| `bell_soft.wav` and `chime_gentle.wav` | The original project command from 29 November 2026 at 03:17 UTC synthesizes both mono, 16-bit, 22,050 Hz files from sine waves and envelopes using Python's standard library. A replay produced byte-identical files. They need no third-party samples or recording license. The project’s Apache-2.0 grant covers these original tones. [Recovered generator](docs/assets/generate_alert_tones.py) |
+| `bell_soft.wav` and `chime_gentle.wav` | The original project command from 29 November 2026 at 03:17 UTC synthesizes both mono, 16-bit, 22,050 Hz files from sine waves and envelopes using Python's standard library. A replay produced byte-identical files. They need no third-party samples or recording license. The project’s Apache-2.0 grant covers these original tones. [Recovered generator](../assets/generate_alert_tones.py) |
 | Three phone screenshots | The repository screenshots show Zaman's timer, clock and example study data. Their Fastlane copies match byte-for-byte. They show no imported photo or personal notes. Include the project's permission to redistribute the screenshots with the public listing. |
 | Built-in clock backgrounds and system sounds | Preset backgrounds are drawn by the app. The system alert choice refers to Android's sound. Photos and sounds imported by users stay outside the distributed APK. |
 
-All nine font files match installed Fedora font distribution files byte-for-byte. Their OpenType name tables identify the authors and OFL-1.1 but contain abbreviated licensing text. Full copyright notices and OFL terms are retained in the repository. [Font notices](LICENSES) · [SIL Open Font License](https://openfontlicense.org/open-font-license-official-text/)
+All nine font files match installed Fedora font distribution files byte-for-byte. Their OpenType name tables identify the authors and OFL-1.1 but contain abbreviated licensing text. Full copyright notices and OFL terms are retained in the repository. [Font notices](../../LICENSES) · [SIL Open Font License](https://openfontlicense.org/open-font-license-official-text/)
 
 ### Reproduce the sound evidence
 
@@ -50,11 +50,11 @@ cmp "$tone_dir/chime_gentle.wav" app/src/main/res/raw/chime_gentle.wav
 
 ### Final artwork
 
-The project owner supplied the redrawn stopwatch as a transparent 1024 × 1024 PNG. The supplied drawing is retained unchanged. The Android foreground uses transparent padding for adaptive-icon masks. The 512 × 512 store icon places the same drawing on Zaman’s near-black background. Zaman distributes its original artwork under Apache-2.0. [Owner-supplied source](docs/assets/zaman-logo.png) · [Android foreground](app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png) · [Listing icon](fastlane/metadata/android/en-US/images/icon.png) · [License](LICENSE)
+The project owner supplied the redrawn stopwatch as a transparent 1024 × 1024 PNG. The supplied drawing is retained unchanged. The Android foreground uses transparent padding for adaptive-icon masks. The 512 × 512 store icon places the same drawing on Zaman’s near-black background. Zaman distributes its original artwork under Apache-2.0. [Owner-supplied source](../assets/zaman-logo.png) · [Android foreground](../../app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png) · [Listing icon](../../fastlane/metadata/android/en-US/images/icon.png) · [License](../../LICENSE)
 
 ## Notices in the binary
 
-The tagged unsigned APK contained six loose AndroidX Apache license files. An inspection of release artifacts found 56 AndroidX license entries in the library inputs and no separate `META-INF/NOTICE*` among those inputs. The tagged APK did not package the four standalone OFL texts or the protobuf BSD text. A clean release rebuild verified all seven notice files byte-for-byte inside the APK. The prepared source adds the four original OFL texts, the Apache license, the upstream protobuf license and an attribution index under `app/src/main/assets/licenses/`. The AndroidX release commit repackages `protobuf-javalite:4.28.2`, so the bundled BSD text comes from protobuf tag `v28.2`. [AndroidX version catalog](https://android.googlesource.com/platform/frameworks/support/+/420da5f291449f11801e378c6789a328a06ec6cb/gradle/libs.versions.toml) · [Upstream BSD text](https://github.com/protocolbuffers/protobuf/blob/v28.2/LICENSE) · [Packaged notices](app/src/main/assets/licenses) [Release checklist](RELEASE_CHECKLIST.md)
+The tagged unsigned APK contained six loose AndroidX Apache license files. An inspection of release artifacts found 56 AndroidX license entries in the library inputs and no separate `META-INF/NOTICE*` among those inputs. The tagged APK did not package the four standalone OFL texts or the protobuf BSD text. A clean release rebuild verified all seven notice files byte-for-byte inside the APK. The prepared source adds the four original OFL texts, the Apache license, the upstream protobuf license and an attribution index under `app/src/main/assets/licenses/`. The AndroidX release commit repackages `protobuf-javalite:4.28.2`, so the bundled BSD text comes from protobuf tag `v28.2`. [AndroidX version catalog](https://android.googlesource.com/platform/frameworks/support/+/420da5f291449f11801e378c6789a328a06ec6cb/gradle/libs.versions.toml) · [Upstream BSD text](https://github.com/protocolbuffers/protobuf/blob/v28.2/LICENSE) · [Packaged notices](../../app/src/main/assets/licenses) [Release checklist](RELEASE_CHECKLIST.md)
 
 <details>
 <summary>Build and test dependency inventory</summary>
