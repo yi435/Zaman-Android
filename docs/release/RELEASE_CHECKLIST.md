@@ -4,7 +4,7 @@ The private preparation is **1.0.0**, version code **4**, with application ID `i
 
 ## GitHub release
 
-1. Fix the backup round trip before the stable tag. Focus can save long topics and notes, and restore currently shortens them. Verify a backup of existing long entries restores their exact text.
+1. Before tagging, run the regression test for long session topics and notes. Verify an existing backup restores and re-exports the full text on Android.
 2. The owner’s redraw is installed in both launcher variants and the 512 × 512 Fastlane icon. The original PNG and Apache-2.0 terms are in the repository. [Artwork paths](LICENSING_AUDIT.md#final-artwork)
 3. Review public Git details. Earlier commits still contain a personal author email and local machine paths in old documents. The private tester release and tag were removed. The new repository starts from the cleaned history. Keep the archive private because GitHub still serves unreachable artwork there by its old IDs to authenticated requests. Testers with the old app installed can export a backup and restore it into the new app.
 4. Before tagging, check the version, release notes and artwork from the chosen public repository. On a phone, verify a timer completes with the screen locked, notification controls work, and a backup restores. Date the stable changelog on publication. [Build instructions](../BUILDING.md)

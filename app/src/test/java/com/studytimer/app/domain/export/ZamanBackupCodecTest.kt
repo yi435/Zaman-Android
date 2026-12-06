@@ -78,6 +78,41 @@ class ZamanBackupCodecTest {
     }
 
     @Test
+    fun backupRestorePreservesLongTopicsAndNotesAcceptedByFocus() {
+        val session = StudySession(
+            id = "focus-session",
+            mode = TimerMode.STOPWATCH,
+            completionStatus = CompletionStatus.COMPLETED,
+            startedAtWallMs = 1_700_000_000_000L,
+            endedAtWallMs = 1_700_000_060_000L,
+            plannedDurationMs = 0L,
+            durationMs = 60_000L,
+            subjectId = null,
+            topic = "Study session ".repeat(12) + "الختام",
+            notes = "Worked through examples and recorded my reasoning.\n".repeat(24) + "Last line 📚",
+            isManualEntry = false,
+        )
+        val payload = ZamanBackupPayload(
+            subjects = emptyList(),
+            sessions = listOf(session),
+            goals = emptyList(),
+            preferences = TimerPreferencesSnapshot(),
+            appearance = AppearanceSettings(),
+            alerts = AlertSettings(),
+            lastSelectedSubjectId = null,
+            media = PortableBackupMedia(),
+        )
+        val encoded = ZamanBackupCodec.encode(
+            payload = payload,
+            exportedAtWallMs = session.endedAtWallMs + 1,
+            zoneId = ZoneOffset.UTC,
+        )
+        val parsed = ZamanBackupCodec.parseAndValidate(encoded.jsonContent) as BackupParseResult.Valid
+
+        assertEquals(session, parsed.backup.sessions.single())
+    }
+
+    @Test
     fun populatedBackupRoundTripsExactIdsTimestampsGoalsSplitPresetsSettingsAndMedia() {
         val zone = ZoneOffset.UTC
         val exportedAt = LocalDateTime.of(2026, 11, 30, 15, 45).toInstant(zone).toEpochMilli()

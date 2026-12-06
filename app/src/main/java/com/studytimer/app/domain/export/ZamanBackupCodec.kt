@@ -460,9 +460,7 @@ object ZamanBackupCodec {
                 return BackupParseResult.Invalid("Session '$id' references unknown subjectId '$subjectId'.")
             }
             val topic = obj.optNullableString("topic")?.trim()?.takeIf { it.isNotEmpty() }
-                ?.take(StudyDataValidator.MAX_TOPIC_LENGTH)
             val notes = obj.optNullableString("notes")?.trim()?.takeIf { it.isNotEmpty() }
-                ?.take(StudyDataValidator.MAX_NOTES_LENGTH)
             val isManual = obj.reqBool("isManualEntry")
                 ?: return BackupParseResult.Invalid("Session '$id' invalid isManualEntry.")
 
