@@ -1,6 +1,6 @@
 # F-Droid compatibility
 
-**Stable preparation · 5 December 2026.** The checked-in recipe pins the private source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The public source tag and submission approval are pending. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](../../fdroid/metadata/io.github.yi435.zaman.yml)
+**Stable source release · 6 December 2026.** The checked-in recipe pins the public source for Zaman 1.0.0, version code 4. The project license is Apache-2.0. The disabled draft is available for review while the project works toward F-Droid eligibility. [Owner checklist](RELEASE_CHECKLIST.md) · [Disabled draft](../../fdroid/metadata/io.github.yi435.zaman.yml)
 
 ## Inclusion checks
 
@@ -10,15 +10,15 @@
 | Build inputs | The repository includes the wrapper, version catalog and Room schema. Dependencies resolve from public repositories. The RC built with an empty dependency cache and no local project configuration or release key. The stable version uses the same toolchain and dependencies. |
 | Release runtime | Of 143 external module coordinates, 142 declare or inherit Apache-2.0 and one declares BSD-3-Clause. The binary includes the library and font notices. The release APK requests no internet permission, and the audited runtime contains no tracking or advertising SDK. [Runtime inventory](../release-runtime-licenses.tsv) |
 | Store listing | English metadata, code-4 changelog, three screenshots and the 512 × 512 icon are ready. |
-| Public development | The current inclusion policy expects at least three months of active public development unless there is a proven user base, the author maintains other F-Droid apps, or the project was developed for an event. The repository is private. A qualifying start date or exception has yet to be documented. |
+| Public development | The current inclusion policy expects at least three months of active public development unless there is a proven user base, the author maintains other F-Droid apps, or the project was developed for an event. The repository became public on 6 December 2026. The usual three-month period reaches 6 March 2027 if development is active in public throughout. |
 
-F-Droid maintainers assess eligibility and make the final inclusion decision. Record the actual date and links to public development when the project opens. [Inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/) · [Quality criteria](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control) · [Fastlane listing format](https://f-droid.org/en/docs/All_About_Descriptions_Graphics_and_Screenshots/)
+F-Droid maintainers assess eligibility and make the final inclusion decision. Keep links to public activity from 6 December 2026. [Inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/) · [Quality criteria](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control) · [Fastlane listing format](https://f-droid.org/en/docs/All_About_Descriptions_Graphics_and_Screenshots/)
 
 ## Build recipe
 
 | Field | Stable preparation |
 | --- | --- |
-| Repository and Git pin | `https://github.com/yi435/Zaman-Android.git` · `be296b5e460e50a631ef695daafb7bf480ef8747` (private) |
+| Repository and Git pin | `https://github.com/yi435/Zaman-Android.git` · `9e6398c0322e2413778a243f2192c9d7c89de9a2` (`v1.0.0`) |
 | Application and version | `io.github.yi435.zaman` · `1.0.0` · code `4` |
 | Build | `subdir: app`, Gradle release task with no flavor. From the repository root, run `./gradlew clean testDebugUnitTest :app:assembleRelease`. |
 | Unsigned output | `app/build/outputs/apk/release/app-release-unsigned.apk`. The local F-Droid test build writes `tmp/io.github.yi435.zaman_4.apk`. |
@@ -73,4 +73,4 @@ If a signed GitHub APK must be available **before** F-Droid accepts Zaman, decid
 
 ## Submission
 
-After the owner approves public distribution, verify the public tag anonymously, then pin its full commit in the recipe and confirm the final ID, code, name and SPDX license. Keep automatic updates off for this initial draft. Once the public-development requirement is met or an exception is substantiated, rerun the three commands above with the final ID and code in fdroiddata. Obtain separate approval before opening the inclusion request or metadata merge request. [Publication and submission steps](RELEASE_CHECKLIST.md) · [Official submission guide](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
+The public tag was verified anonymously. The checked-in draft pins the complete commit ID and uses manual updates for the initial review. Once the public-development requirement is met or an exception is documented, rerun the checks in fdroiddata and open the direct metadata merge request from a public GitLab fork. [Publication and submission steps](RELEASE_CHECKLIST.md) · [Official submission guide](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/)

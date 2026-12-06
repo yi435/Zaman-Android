@@ -1,14 +1,14 @@
 # Zaman 1.0.0 release checklist
 
-The private preparation is **1.0.0**, version code **4**, with application ID `io.github.yi435.zaman`. Apache-2.0 and F-Droid signing are approved. The intended public tag is `v1.0.0`. The launch repository is `yi435/Zaman-Android`. The earlier repository is a private archive.
+Zaman **1.0.0**, version code **4**, was published as source on 6 December 2026 with application ID `io.github.yi435.zaman` and an Apache-2.0 license. F-Droid signing is approved. [GitHub source release](https://github.com/yi435/Zaman-Android/releases/tag/v1.0.0)
 
 ## GitHub release
 
-1. Before tagging, run the regression test for long session topics and notes. Verify an existing backup restores and re-exports the full text on Android.
+1. The regression test passed. Android restored and re-exported a long topic and note with both saved sessions intact.
 2. The owner’s redraw is installed in both launcher variants and the 512 × 512 Fastlane icon. The original PNG and Apache-2.0 terms are in the repository. [Artwork paths](LICENSING_AUDIT.md#final-artwork)
 3. Review public Git details. Earlier commits still contain a personal author email and local machine paths in old documents. The private tester release and tag were removed. The new repository starts from the cleaned history. Keep the archive private because GitHub still serves unreachable artwork there by its old IDs to authenticated requests. Testers with the old app installed can export a backup and restore it into the new app.
-4. Before tagging, check the version, release notes and artwork from the chosen public repository. On a phone, verify a timer completes with the screen locked, notification controls work, and a backup restores. Date the stable changelog on publication. [Build instructions](../BUILDING.md)
-5. With publication approval, make the repository public and create the source release from the annotated tag `v1.0.0`. Verify the source tag, release notes and the issue tracker from a signed-out session. Record when active public development begins.
+4. The 1.0.0 release built with 122 passing tests and zero lint errors. Before announcing an installable build, verify on a phone that a timer completes with the screen locked, notification controls work, and a backup restores. [Build instructions](../BUILDING.md)
+5. The annotated tag `v1.0.0`, release notes and issue tracker are publicly accessible. Active public development starts on 6 December 2026.
 
 ## F-Droid submission
 
@@ -22,7 +22,7 @@ The private preparation is **1.0.0**, version code **4**, with application ID `i
    fdroid build --test --no-tarball --scan-binary --stop io.github.yi435.zaman:4
    ```
 
-4. With submission approval, open a merge request adding that recipe to fdroiddata, or file a Request for Packaging with the public repo, tag, license and app ID. F-Droid reviews the submission and will sign the APK if accepted. [Submission guide](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
+4. Once the inclusion policy is met, open a direct merge request titled **New app: Zaman** with the prepared recipe. Include links that document public development or a qualifying exception. F-Droid reviews the submission and will sign the APK if accepted. [Submission guide](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/)
 
 [Build recipe and signing](FDROID_COMPATIBILITY.md) · [Release evidence](RELEASE_AUDIT.md)
 
