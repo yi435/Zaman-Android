@@ -809,7 +809,7 @@ fun SettingsScreen(
         }
         TextButton(
             onClick = {
-                val sourceUrl = Uri.parse("https://github.com/yi435/Zaman-Android")
+                val sourceUrl = Uri.parse("https://github.com/yi435/Zaman-offline-Android-study-timer")
                 try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, sourceUrl))
                 } catch (_: ActivityNotFoundException) {

@@ -6,13 +6,13 @@ Categories:
   - Timer
 License: Apache-2.0
 AuthorName: yi435
-SourceCode: https://github.com/yi435/Zaman-Android
-IssueTracker: https://github.com/yi435/Zaman-Android/issues
+SourceCode: https://github.com/yi435/Zaman-offline-Android-study-timer
+IssueTracker: https://github.com/yi435/Zaman-offline-Android-study-timer/issues
 
 AutoName: Zaman
 
 RepoType: git
-Repo: https://github.com/yi435/Zaman-Android.git
+Repo: https://github.com/yi435/Zaman-offline-Android-study-timer.git
 
 Builds:
   - versionName: 1.0.0

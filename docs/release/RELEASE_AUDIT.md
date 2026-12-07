@@ -1,14 +1,20 @@
 # Zaman release audit
 
+## Developer-signed GitHub APK · 7 December 2026
+
+- The signed APK and its SHA-256 checksum are available on GitHub. The public APK was tested on an Android 15 emulator, including Start, Pause, Resume, and Finish. fdroidserver verified its signature against the independent local unsigned rebuild. [Public release](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/tag/v1.0.0)
+- The documented build command passed in a fresh anonymous clone of `v1.0.0`. All 122 unit tests passed, and the unsigned release APK matched the verified build byte for byte. [Build instructions](../BUILDING.md)
+- Physical-device notification and backup checks are tracked in the [release checklist](RELEASE_CHECKLIST.md#physical-android-device-checks).
+
 ## Public source release · 6 December 2026
 
-- The public tag `v1.0.0` points to `9e6398c0322e2413778a243f2192c9d7c89de9a2`. Zaman is `io.github.yi435.zaman`, version `1.0.0`, code `4`. The source release includes GitHub's source archives. [Public release](https://github.com/yi435/Zaman-Android/releases/tag/v1.0.0)
+- The public tag `v1.0.0` points to `9e6398c0322e2413778a243f2192c9d7c89de9a2`. Zaman is `io.github.yi435.zaman`, version `1.0.0`, code `4`. The source release includes GitHub's source archives. [Public release](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/tag/v1.0.0)
 - A clean Gradle build passed 122 unit tests. Release lint reported 0 errors and 28 warnings. The manifest requests no internet permission. On Android 15, restoring and re-exporting a backup preserved both session records and the subject, including a 151-character topic and 1,464-character note.
 - The enabled local copy of the F-Droid draft passed metadata lint, the build and both scans. Its unsigned APK matched the Gradle output byte for byte. SHA-256 `d4ca68a379ec1daa678587f4342ffca9c0f2e848c2693ab87ebeb14eb6503b91`.
 
 ## Launch repository preparation
 
-The standalone `yi435/Zaman-Android` repository uses cleaned history. Its private build pin `be296b5e460e50a631ef695daafb7bf480ef8747` points the in-app source link to the new repository. The clean Gradle build passed 121 unit tests, and APK inspection verified the source URL, application ID `io.github.yi435.zaman`, version `1.0.0` and code `4`. The upstream F-Droid draft with the new URLs parsed and passed local metadata lint. [Release checklist](RELEASE_CHECKLIST.md)
+The standalone launch repository, now `yi435/Zaman-offline-Android-study-timer`, uses cleaned history. The private build at `be296b5e460e50a631ef695daafb7bf480ef8747` linked to the launch repository under its earlier name. The clean Gradle build passed 121 unit tests, and APK inspection verified the source URL, application ID `io.github.yi435.zaman`, version `1.0.0` and code `4`. The upstream F-Droid draft with the new URLs parsed and passed local metadata lint. [Release checklist](RELEASE_CHECKLIST.md)
 
 ## 1.0.0 with final artwork
 

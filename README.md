@@ -10,7 +10,9 @@ Pause from the notification or use the floating clock while reading in another a
 
 ## Install
 
-You can build Zaman from source today. The release page will link to the official signed APK once it’s available.
+Download the developer-signed Zaman 1.0.0 APK on your Android phone and open it to install. The release page includes install instructions and the SHA-256 checksum. F-Droid distribution is planned.
+
+[Download Zaman 1.0.0](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/download/v1.0.0/Zaman-1.0.0.apk) · [Release and checksum](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/tag/v1.0.0)
 
 [Build from source](docs/BUILDING.md) · [Release notes](CHANGELOG.md) · [Privacy](PRIVACY.md)
 
