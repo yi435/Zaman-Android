@@ -362,7 +362,7 @@ fun StatsOverviewScreen(
         )
     }
 
-    if (showStudyGoalsSheet) {
+    if (showStudyGoalsSheet && !showDailyTargetDialog) {
         StudyGoalsSheet(
             goals = uiState.subjectGoals,
             subjects = uiState.subjects,
