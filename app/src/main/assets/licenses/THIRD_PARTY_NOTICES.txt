@@ -31,5 +31,9 @@ SIL Open Font License 1.1
   Comfortaa — see Comfortaa-OFL.txt
   Liberation Mono — see Liberation-Mono-OFL.txt
   STIX Two Text — see STIX-Two-Text-OFL.txt
+  Liberation Serif — see Liberation-Serif-OFL.txt
+  Noto Sans — see Noto-Sans-OFL.txt
+
+Hack — see Hack-LICENSE.txt
 
 The font notices include their copyright and applicable reserved font names.

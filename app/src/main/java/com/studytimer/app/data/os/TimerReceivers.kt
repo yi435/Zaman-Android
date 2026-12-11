@@ -1,11 +1,14 @@
 package com.studytimer.app.data.os
 
 import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import com.studytimer.app.StudyTimerApplication
 import com.studytimer.app.domain.model.OngoingNotificationAction
+import com.studytimer.app.domain.model.OngoingTimerNotificationResolver
 import com.studytimer.app.domain.model.TimerMode
 import com.studytimer.app.domain.model.TimerPhase
 import com.studytimer.app.domain.timer.TimerActionTarget
@@ -104,4 +107,22 @@ class TimerNotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_GENERATION = "extra_timer_generation"
         const val EXTRA_SEGMENT_ID = "extra_timer_segment_id"
     }
+}
+
+
+internal fun timerActionPendingIntent(
+    context: Context,
+    action: OngoingNotificationAction,
+    target: TimerActionTarget,
+): PendingIntent {
+    val intent = Intent(context, TimerNotificationActionReceiver::class.java).apply {
+        this.action = TimerNotificationActionReceiver.ACTION_TIMER_NOTIFICATION_ACTION
+        data = Uri.parse(OngoingTimerNotificationResolver.actionDataUriString(action, target))
+        putExtra(TimerNotificationActionReceiver.EXTRA_ACTION, action.name)
+        putExtra(TimerNotificationActionReceiver.EXTRA_MODE, target.mode.name)
+        putExtra(TimerNotificationActionReceiver.EXTRA_PHASE, target.phase.name)
+        putExtra(TimerNotificationActionReceiver.EXTRA_GENERATION, target.generation)
+        putExtra(TimerNotificationActionReceiver.EXTRA_SEGMENT_ID, target.segmentId)
+    }
+    return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
 }

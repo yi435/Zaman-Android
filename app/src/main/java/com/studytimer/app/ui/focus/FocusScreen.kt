@@ -116,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studytimer.app.data.os.ClockBackgroundStorage
+import com.studytimer.app.data.os.ClockAnimation
 import com.studytimer.app.data.repository.SubjectMutationResult
 import com.studytimer.app.domain.model.ClockBackgroundStyle
 import com.studytimer.app.domain.model.ClockFontStyle
@@ -959,9 +960,15 @@ private fun FullScreenClockView(
     var showEntryHint by remember { mutableStateOf(true) }
     var photoRevision by remember { mutableIntStateOf(0) }
     var customPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var clockAnimation by remember { mutableStateOf<ClockAnimation?>(null) }
     var photoStatusError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(appearance.hasCustomClockBackground, appearance.customClockBackgroundRevision, photoRevision) {
+    LaunchedEffect(appearance.hasCustomClockBackground, appearance.customClockBackgroundRevision, appearance.animateClockBackground, photoRevision) {
+        clockAnimation = if (appearance.hasCustomClockBackground && appearance.animateClockBackground) {
+            ClockBackgroundStorage.loadAnimation(context)
+        } else {
+            null
+        }
         customPhotoBitmap = if (appearance.hasCustomClockBackground) {
             ClockBackgroundStorage.loadBitmap(context)
         } else {
@@ -980,7 +987,7 @@ private fun FullScreenClockView(
                     photoRevision += 1
                     onCustomBackgroundSaved()
                 } else {
-                    photoStatusError = "Could not load that image. Choose a JPEG or PNG photo."
+                    photoStatusError = "Choose a readable photo, or a GIF up to 4 MiB and 1024 × 1024."
                 }
             }
         }
@@ -1033,12 +1040,19 @@ private fun FullScreenClockView(
     ) {
         // Optional user-imported local photo background + guaranteed legibility scrim
         if (effectiveBg == ClockBackgroundStyle.CUSTOM_PHOTO && customPhotoBitmap != null) {
-            Image(
-                bitmap = customPhotoBitmap!!.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val animation = clockAnimation
+            if (animation != null) {
+                androidx.compose.runtime.key(animation) {
+                    AnimatedClockBackground(animation, Modifier.fillMaxSize())
+                }
+            } else {
+                Image(
+                    bitmap = customPhotoBitmap!!.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1656,7 +1670,7 @@ private fun FullScreenBackgroundChooserStrip(
                             onClick = onRemovePhoto,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text("Remove Photo", color = StudyColors.DangerAccent)
+                            Text("Remove image", color = StudyColors.DangerAccent)
                         }
                     }
                     TextButton(
@@ -1665,7 +1679,7 @@ private fun FullScreenBackgroundChooserStrip(
                     ) {
                         Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(if (hasCustomPhoto) "Change Photo" else "Import Photo")
+                        Text(if (hasCustomPhoto) "Change image" else "Import image")
                     }
                 }
             }
@@ -1763,7 +1777,7 @@ private fun FullScreenBackgroundChooserStrip(
                                     )
                                 }
                                 Text(
-                                    text = "Photo",
+                                    text = "Custom image",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                                     color = if (selected) StudyColors.TextPrimary else StudyColors.TextSecondary,
                                     textAlign = TextAlign.Center,

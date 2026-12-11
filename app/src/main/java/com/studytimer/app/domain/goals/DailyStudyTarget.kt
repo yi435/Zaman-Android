@@ -26,7 +26,6 @@ sealed interface DailyTargetValidationResult {
  * - Sums all saved sessions across ALL subjects and ALL modes whose local completion date
  *   (`endedAtWallMs` in [zoneId]) falls inside today's DST-safe half-open local calendar day
  *   `[today.atStartOfDay(zoneId), today.plusDays(1).atStartOfDay(zoneId))`.
- * - Non-punitive: tracks only today's progress without streaks or missed-day penalties.
  */
 object DailyStudyTargetCalculator {
     const val MIN_TARGET_MINUTES = 5
@@ -59,6 +58,28 @@ object DailyStudyTargetCalculator {
             return DailyTargetValidationResult.Invalid("Daily target cannot exceed 12 hours.")
         }
         return DailyTargetValidationResult.Valid(total.toInt())
+    }
+
+    /** Counts consecutive local days meeting the current target, including today once reached. */
+    fun currentStreak(
+        targetMinutes: Int,
+        sessions: List<StudySession>,
+        nowWallMs: Long,
+        zoneId: ZoneId,
+    ): Int {
+        if (targetMinutes <= 0) return 0
+        val targetMs = targetMinutes * 60_000L
+        val today = Instant.ofEpochMilli(nowWallMs).atZone(zoneId).toLocalDate()
+        val totals = sessions.asSequence().filter { it.endedAtWallMs <= nowWallMs }
+            .groupingBy { Instant.ofEpochMilli(it.endedAtWallMs).atZone(zoneId).toLocalDate() }
+            .fold(0L) { total, session -> total + session.durationMs.coerceIn(0, targetMs) }
+        var day = if ((totals[today] ?: 0) >= targetMs) today else today.minusDays(1)
+        var count = 0
+        while ((totals[day] ?: 0) >= targetMs) {
+            count++
+            day = day.minusDays(1)
+        }
+        return count
     }
 
     fun calculate(

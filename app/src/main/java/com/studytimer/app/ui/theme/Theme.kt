@@ -51,6 +51,10 @@ fun clockFontFamilyFor(style: ClockFontStyle): FontFamily = when (style) {
     ClockFontStyle.PRECISION_MONO -> PrecisionMonoClockFontFamily
     ClockFontStyle.MODERN_SANS -> ModernSansClockFontFamily
     ClockFontStyle.SOFT_GEOMETRIC -> SoftGeometricClockFontFamily
+    ClockFontStyle.BOOK_BOLD -> FontFamily(Font(R.font.liberation_serif_bold))
+    ClockFontStyle.TALL_SANS -> FontFamily(Font(R.font.noto_sans_condensed_bold))
+    ClockFontStyle.TERMINAL -> FontFamily(Font(R.font.hack_regular))
+    ClockFontStyle.HANDWRITTEN -> FontFamily.Cursive
 }
 
 @Immutable

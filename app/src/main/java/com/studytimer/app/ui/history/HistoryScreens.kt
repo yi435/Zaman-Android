@@ -243,6 +243,17 @@ fun StatsOverviewScreen(
             }
         }
 
+        uiState.studyStreak?.let { streak ->
+            item(key = "study_streak") {
+                val label = when (streak) {
+                    0 -> "Meet your daily target to start a streak"
+                    1 -> "1-day study streak"
+                    else -> "$streak-day study streak"
+                }
+                Text(label, style = MaterialTheme.typography.titleMedium, color = StudyColors.TextPrimary)
+            }
+        }
+
         item(key = "stats_charts") {
             StatsChartCard(stats = uiState.stats)
         }

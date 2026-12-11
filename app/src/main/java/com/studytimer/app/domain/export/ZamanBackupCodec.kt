@@ -7,6 +7,8 @@ import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.goals.SubjectStudyGoalValidator
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.BreakSound
+import com.studytimer.app.domain.model.ClockImage
 import com.studytimer.app.domain.model.AppearanceSettings
 import com.studytimer.app.domain.model.ClockBackgroundStyle
 import com.studytimer.app.domain.model.ClockFontStyle
@@ -130,7 +132,7 @@ object ZamanBackupCodec {
     const val FORMAT_ID = "zaman-backup"
 
     const val MAX_BACKUP_BYTES = 20L * 1024L * 1024L
-    const val MAX_CLOCK_PHOTO_BYTES = 4 * 1024 * 1024
+    const val MAX_CLOCK_PHOTO_BYTES = ClockImage.MAX_BYTES
     const val MAX_CUSTOM_SOUND_BYTES = 10 * 1024 * 1024
     const val MAX_SUBJECTS = 5_000
     const val MAX_SESSIONS = 100_000
@@ -305,12 +307,16 @@ object ZamanBackupCodec {
         sb.append("      \"clockBackgroundStyle\": ").append(jsonString(app.clockBackgroundStyle.name)).append(",\n")
         sb.append("      \"pipOnHomeFromFullScreenEnabled\": ").append(app.pipOnHomeFromFullScreenEnabled).append(",\n")
         sb.append("      \"startInFullScreenEnabled\": ").append(app.startInFullScreenEnabled).append(",\n")
+        sb.append("      \"showStudyStreak\": ").append(app.showStudyStreak).append(",\n")
+        sb.append("      \"animateClockBackground\": ").append(app.animateClockBackground).append(",\n")
         sb.append("      \"quickPauseEnabled\": ").append(app.quickPauseEnabled).append('\n')
         sb.append("    },\n")
 
         val alerts = payload.alerts
         sb.append("    \"alerts\": {\n")
         sb.append("      \"completionSound\": ").append(jsonString(alerts.completionSound.name)).append(",\n")
+        sb.append("      \"breakStartSound\": ").append(jsonString(alerts.breakStartSound.name)).append(",\n")
+        sb.append("      \"breakEndSound\": ").append(jsonString(alerts.breakEndSound.name)).append(",\n")
         sb.append("      \"vibrationEnabled\": ").append(alerts.vibrationEnabled).append('\n')
         sb.append("    }\n")
         sb.append("  },\n")
@@ -319,7 +325,8 @@ object ZamanBackupCodec {
         sb.append("  \"media\": {\n")
         if (photoBytes != null) {
             sb.append("    \"clockBackgroundPhoto\": {\n")
-            sb.append("      \"mimeType\": \"image/jpeg\",\n")
+            val imageType = if (ClockImage.isGif(photoBytes)) "image/gif" else "image/jpeg"
+            sb.append("      \"mimeType\": ").append(jsonString(imageType)).append(",\n")
             sb.append("      \"byteSize\": ").append(photoBytes.size).append(",\n")
             sb.append("      \"base64Data\": ").append(jsonString(b64.encodeToString(photoBytes))).append('\n')
             sb.append("    },\n")
@@ -798,6 +805,8 @@ object ZamanBackupCodec {
             pipOnHomeFromFullScreenEnabled = pipEnabled,
             startInFullScreenEnabled = startFullScreen,
             quickPauseEnabled = appObj.optBool("quickPauseEnabled") ?: false,
+            showStudyStreak = appObj.optBool("showStudyStreak") ?: false,
+            animateClockBackground = appObj.optBool("animateClockBackground") ?: true,
         )
 
         // Alerts (safe fallback if CUSTOM is selected without embedded sound bytes)
@@ -814,6 +823,8 @@ object ZamanBackupCodec {
         val alerts = AlertSettings(
             completionSound = safeSound,
             vibrationEnabled = vibration,
+            breakStartSound = BreakSound.fromStored(alertObj.optNullableString("breakStartSound"), BreakSound.SILENT),
+            breakEndSound = BreakSound.fromStored(alertObj.optNullableString("breakEndSound"), BreakSound.DEFAULT),
             customSoundDisplayName = media.customSound?.displayName,
         )
 

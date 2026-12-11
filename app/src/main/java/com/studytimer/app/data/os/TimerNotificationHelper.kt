@@ -35,6 +35,7 @@ interface TimerNotifier {
         completionId: String,
         alertSettings: AlertSettings = AlertSettings(),
     )
+    fun showBreakStarted(phase: TimerPhase, id: String, alertSettings: AlertSettings) {}
     fun syncOngoingTimerNotification(state: ActiveTimerState, sample: ClockSample) {}
     fun clearOngoingTimerNotification() {}
 }
@@ -90,6 +91,17 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         nextPhase: TimerPhase?,
         completionId: String,
         alertSettings: AlertSettings,
+    ) = postTimerAlert(completedPhase, nextPhase, completionId, alertSettings, breakStarted = false)
+
+    override fun showBreakStarted(phase: TimerPhase, id: String, alertSettings: AlertSettings) =
+        postTimerAlert(phase, null, id, alertSettings, breakStarted = true)
+
+    private fun postTimerAlert(
+        completedPhase: TimerPhase,
+        nextPhase: TimerPhase?,
+        completionId: String,
+        alertSettings: AlertSettings,
+        breakStarted: Boolean,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -106,7 +118,7 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
             CustomSoundStorage.grantSystemReadPermission(context, soundUri)
         }
 
-        val title = when (completedPhase) {
+        val title = if (breakStarted) "Break started" else when (completedPhase) {
             TimerPhase.FOCUS -> "Focus session complete"
             TimerPhase.SHORT_BREAK -> "Short break complete"
             TimerPhase.LONG_BREAK -> "Long break complete"
@@ -114,6 +126,7 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
             TimerPhase.STOPWATCH -> "Session complete"
         }
         val body = when {
+            breakStarted -> "Your break timer is running."
             completedPhase == TimerPhase.FOCUS && nextPhase == TimerPhase.LONG_BREAK ->
                 "Ready to save your session and take a long break."
             completedPhase == TimerPhase.FOCUS && nextPhase == TimerPhase.SHORT_BREAK ->
@@ -264,29 +277,12 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         }
 
         spec.actions.forEach { action ->
-            val (label, reqCode) = when (action) {
-                OngoingNotificationAction.PAUSE -> "Pause" to 2101
-                OngoingNotificationAction.RESUME -> "Resume" to 2102
-                OngoingNotificationAction.FINISH -> "Finish" to 2103
+            val label = when (action) {
+                OngoingNotificationAction.PAUSE -> "Pause"
+                OngoingNotificationAction.RESUME -> "Resume"
+                OngoingNotificationAction.FINISH -> "Finish"
             }
-            val actionIntent = Intent(context, TimerNotificationActionReceiver::class.java).apply {
-                this.action = TimerNotificationActionReceiver.ACTION_TIMER_NOTIFICATION_ACTION
-                data = Uri.parse(
-                    OngoingTimerNotificationResolver.actionDataUriString(action, spec.target)
-                )
-                putExtra(TimerNotificationActionReceiver.EXTRA_ACTION, action.name)
-                putExtra(TimerNotificationActionReceiver.EXTRA_MODE, spec.target.mode.name)
-                putExtra(TimerNotificationActionReceiver.EXTRA_PHASE, spec.target.phase.name)
-                putExtra(TimerNotificationActionReceiver.EXTRA_GENERATION, spec.target.generation)
-                putExtra(TimerNotificationActionReceiver.EXTRA_SEGMENT_ID, spec.target.segmentId)
-            }
-            val pending = PendingIntent.getBroadcast(
-                context,
-                reqCode,
-                actionIntent,
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-            builder.addAction(0, label, pending)
+            builder.addAction(0, label, timerActionPendingIntent(context, action, spec.target))
         }
 
         try {

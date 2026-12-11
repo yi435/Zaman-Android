@@ -218,10 +218,10 @@ fun StudyTimerApp(
 
             composable(AppDestination.STATISTICS.route) {
                 val statsLifecycleOwner = LocalLifecycleOwner.current
-                LaunchedEffect(statsLifecycleOwner, historyUiState.statsPeriodMode) {
+                LaunchedEffect(statsLifecycleOwner, historyUiState.statsPeriodMode, historyUiState.studyStreak != null) {
                     statsLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         historyViewModel.refreshClockContext()
-                        if (historyUiState.statsPeriodMode == StatsPeriodMode.ROLLING) {
+                        if (historyUiState.statsPeriodMode == StatsPeriodMode.ROLLING || historyUiState.studyStreak != null) {
                             while (true) {
                                 val nowMs = timerRepository.clockProvider.sample().wallClockMs
                                 val delayMs = (60_000L - (nowMs % 60_000L)).coerceIn(1_000L, 60_000L)
@@ -288,6 +288,13 @@ fun StudyTimerApp(
                     onSetQuickPause = settingsViewModel::setQuickPause,
                     onSetStatsPeriodMode = settingsViewModel::setStatsPeriodMode,
                     onSetCompletionSound = settingsViewModel::setCompletionSound,
+                    onSetBreakSound = settingsViewModel::setBreakSound,
+                    onSetShowStudyStreak = settingsViewModel::setShowStudyStreak,
+                    onSetAnimateClockBackground = settingsViewModel::setAnimateClockBackground,
+                    onImportStudyAudio = settingsViewModel::importStudyAudio,
+                    onRemoveStudyAudio = settingsViewModel::removeStudyAudio,
+                    onSetStudyAudioEnabled = settingsViewModel::setStudyAudioEnabled,
+                    onSetStudyAudioVolume = settingsViewModel::setStudyAudioVolume,
                     onSetCompletionVibration = settingsViewModel::setCompletionVibration,
                     onImportCustomSound = settingsViewModel::importCustomSound,
                     onRemoveCustomSound = settingsViewModel::removeCustomSound,

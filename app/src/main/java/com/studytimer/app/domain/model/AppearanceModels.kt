@@ -40,7 +40,11 @@ enum class ClockFontStyle(
     EDITORIAL_SERIF("Editorial Serif", "Classic book numerals"),
     PRECISION_MONO("Instrument Mono", "Fixed-width chronometer"),
     MODERN_SANS("Modern Sans", "Clean humanist digits"),
-    SOFT_GEOMETRIC("Soft Geometric", "Calm rounded display");
+    SOFT_GEOMETRIC("Soft Geometric", "Calm rounded display"),
+    BOOK_BOLD("Book Bold", "Heavy serif numerals"),
+    TALL_SANS("Tall Sans", "Compact upright digits"),
+    TERMINAL("Terminal", "Distinct monospaced numerals"),
+    HANDWRITTEN("Handwritten", "System script style");
 
     companion object {
         fun fromStored(raw: String?): ClockFontStyle =
@@ -75,6 +79,8 @@ data class AppearanceSettings(
     val pipOnHomeFromFullScreenEnabled: Boolean = true,
     val startInFullScreenEnabled: Boolean = false,
     val quickPauseEnabled: Boolean = false,
+    val showStudyStreak: Boolean = false,
+    val animateClockBackground: Boolean = true,
 )
 
 fun resolveEffectiveClockBackground(
@@ -99,10 +105,10 @@ fun computeClockNumeralSizeSp(
 ): Int {
     val len = formattedTime.length
     val wideFaceAdjustment = when (fontStyle) {
-        ClockFontStyle.PRECISION_MONO -> -8
+        ClockFontStyle.PRECISION_MONO, ClockFontStyle.TERMINAL, ClockFontStyle.HANDWRITTEN -> -8
         ClockFontStyle.SOFT_GEOMETRIC -> -6
-        ClockFontStyle.MODERN_SANS -> -2
-        ClockFontStyle.EDITORIAL_SERIF -> 0
+        ClockFontStyle.MODERN_SANS, ClockFontStyle.TALL_SANS -> -2
+        ClockFontStyle.EDITORIAL_SERIF, ClockFontStyle.BOOK_BOLD -> 0
     }
     val base = if (isFullScreen) {
         when {
