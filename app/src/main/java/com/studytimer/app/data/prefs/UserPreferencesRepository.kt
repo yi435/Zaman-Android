@@ -17,6 +17,8 @@ import com.studytimer.app.domain.goals.SubjectStudyGoal
 import com.studytimer.app.domain.goals.SubjectStudyGoalCodec
 import com.studytimer.app.domain.stats.StatsPeriodMode
 import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.BreakSound
+import com.studytimer.app.domain.model.StudyAudioSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.AppearanceSettings
 import com.studytimer.app.domain.model.ClockBackgroundStyle
@@ -111,6 +113,8 @@ class UserPreferencesRepository(
             pipOnHomeFromFullScreenEnabled = prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] ?: true,
             startInFullScreenEnabled = prefs[KEY_START_IN_FULLSCREEN] ?: false,
             quickPauseEnabled = prefs[KEY_QUICK_PAUSE] ?: false,
+            showStudyStreak = prefs[KEY_SHOW_STREAK] ?: false,
+            animateClockBackground = prefs[KEY_ANIMATE_CLOCK_BACKGROUND] ?: true,
         )
     }
 
@@ -133,6 +137,14 @@ class UserPreferencesRepository(
             customSoundFileName = prefs[KEY_CUSTOM_SOUND_FILE_NAME]?.takeIf { it.isNotBlank() },
             customSoundDisplayName = prefs[KEY_CUSTOM_SOUND_DISPLAY_NAME]?.takeIf { it.isNotBlank() },
             customSoundRevision = prefs[KEY_CUSTOM_SOUND_REVISION] ?: 0L,
+            breakStartSound = BreakSound.fromStored(prefs[KEY_BREAK_START_SOUND], BreakSound.SILENT),
+            breakEndSound = BreakSound.fromStored(prefs[KEY_BREAK_END_SOUND], BreakSound.DEFAULT),
+            studyAudio = StudyAudioSettings(
+                trackId = prefs[KEY_STUDY_AUDIO_ID],
+                trackName = prefs[KEY_STUDY_AUDIO_NAME],
+                enabled = prefs[KEY_STUDY_AUDIO_ENABLED] ?: false,
+                volumePercent = (prefs[KEY_STUDY_AUDIO_VOLUME] ?: 30).coerceIn(0, 100),
+            ),
         )
     }
 
@@ -479,6 +491,41 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun setStudyAudioTrack(id: String?, name: String?) {
+        dataStore.edit { prefs ->
+            if (id != null && name != null) {
+                prefs[KEY_STUDY_AUDIO_ID] = id
+                prefs[KEY_STUDY_AUDIO_NAME] = name
+            } else {
+                prefs.remove(KEY_STUDY_AUDIO_ID)
+                prefs.remove(KEY_STUDY_AUDIO_NAME)
+                prefs[KEY_STUDY_AUDIO_ENABLED] = false
+            }
+        }
+    }
+
+    suspend fun setStudyAudioEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_STUDY_AUDIO_ENABLED] = enabled && prefs[KEY_STUDY_AUDIO_ID] != null }
+    }
+
+    suspend fun setStudyAudioVolume(percent: Int) {
+        dataStore.edit { prefs -> prefs[KEY_STUDY_AUDIO_VOLUME] = percent.coerceIn(0, 100) }
+    }
+
+    suspend fun setBreakSound(forStart: Boolean, sound: BreakSound) {
+        dataStore.edit { prefs ->
+            prefs[if (forStart) KEY_BREAK_START_SOUND else KEY_BREAK_END_SOUND] = sound.name
+        }
+    }
+
+    suspend fun setAnimateClockBackground(animate: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_ANIMATE_CLOCK_BACKGROUND] = animate }
+    }
+
+    suspend fun setShowStudyStreak(show: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_SHOW_STREAK] = show }
+    }
+
     suspend fun setCompletionSound(sound: CompletionSound) {
         dataStore.edit { prefs ->
             prefs[KEY_COMPLETION_SOUND] = sound.name
@@ -717,6 +764,8 @@ class UserPreferencesRepository(
                 prefs[KEY_PIP_ON_HOME_FROM_FULLSCREEN] = settings.appearance.pipOnHomeFromFullScreenEnabled
                 prefs[KEY_START_IN_FULLSCREEN] = settings.appearance.startInFullScreenEnabled
                 prefs[KEY_QUICK_PAUSE] = settings.appearance.quickPauseEnabled
+                prefs[KEY_SHOW_STREAK] = settings.appearance.showStudyStreak
+                prefs[KEY_ANIMATE_CLOCK_BACKGROUND] = settings.appearance.animateClockBackground
 
                 // Optional daily study target & stats period mode
                 val dailyTarget = settings.dailyStudyTargetMinutes
@@ -737,6 +786,8 @@ class UserPreferencesRepository(
                 }
                 prefs[KEY_COMPLETION_SOUND] = soundChoice.name
                 prefs[KEY_COMPLETION_VIBRATION] = settings.alerts.vibrationEnabled
+                prefs[KEY_BREAK_START_SOUND] = settings.alerts.breakStartSound.name
+                prefs[KEY_BREAK_END_SOUND] = settings.alerts.breakEndSound.name
                 if (hasSound && restoredCustomSoundRevision != null) {
                     prefs[KEY_CUSTOM_SOUND_FILE_NAME] = restoredCustomSoundFileName!!
                     prefs[KEY_CUSTOM_SOUND_DISPLAY_NAME] = restoredCustomSoundDisplayName ?: "Custom Sound"
@@ -776,6 +827,14 @@ class UserPreferencesRepository(
         private val KEY_PIP_ON_HOME_FROM_FULLSCREEN = booleanPreferencesKey("pip_on_home_from_fullscreen")
         private val KEY_START_IN_FULLSCREEN = booleanPreferencesKey("start_in_fullscreen")
         private val KEY_QUICK_PAUSE = booleanPreferencesKey("quick_pause")
+        private val KEY_SHOW_STREAK = booleanPreferencesKey("show_study_streak")
+        private val KEY_ANIMATE_CLOCK_BACKGROUND = booleanPreferencesKey("animate_clock_background")
+        private val KEY_BREAK_START_SOUND = stringPreferencesKey("break_start_sound")
+        private val KEY_BREAK_END_SOUND = stringPreferencesKey("break_end_sound")
+        private val KEY_STUDY_AUDIO_ID = stringPreferencesKey("study_audio_id")
+        private val KEY_STUDY_AUDIO_NAME = stringPreferencesKey("study_audio_name")
+        private val KEY_STUDY_AUDIO_ENABLED = booleanPreferencesKey("study_audio_enabled")
+        private val KEY_STUDY_AUDIO_VOLUME = intPreferencesKey("study_audio_volume")
 
         // Additive Slice 3C completion alert keys
         private val KEY_GLOBAL_AUTO_START_BREAK = booleanPreferencesKey("global_auto_start_break")

@@ -65,6 +65,7 @@ class StudyHistoryRepository(
 
     val subjectGoalsFlow: Flow<List<SubjectStudyGoal>> = preferences.subjectGoalsFlow
 
+    val showStudyStreakFlow: Flow<Boolean> = preferences.appearanceSettingsFlow.map { it.showStudyStreak }
     val dailyStudyTargetMinutesFlow: Flow<Int?> = preferences.dailyStudyTargetMinutesFlow
 
     val statsPeriodModeFlow: Flow<StatsPeriodMode> = preferences.statsPeriodModeFlow

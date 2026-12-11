@@ -4,6 +4,8 @@ Zaman stores sessions, drafts, subjects, goals, settings, and timer state in the
 
 ## Files and backups
 
+Zaman can keep a GIF clock background and an optional looping study-audio file imported through Android's file picker. Both stay in app-private storage. A portable backup can include the clock GIF. The study-audio file stays on the device and can be selected again after moving to a new phone.
+
 When you choose a clock photo or an alert sound, Zaman copies it into private storage. Android’s file picker gives the app access to the file you choose. For an imported notification sound, Zaman grants Android’s notification player read access to the private copy so it can play the alert.
 
 **Settings → Backup & Data → Save Backup** saves a JSON file to the location you select. It includes saved sessions, subjects, goals, presets, preferences, and supported custom media. The file is unencrypted. If you choose a cloud-backed file provider in the picker, that provider handles the upload under its own settings. Anyone with access to the file can read it. Active timers and drafts are excluded. Zaman opts out of Android’s automatic backup.

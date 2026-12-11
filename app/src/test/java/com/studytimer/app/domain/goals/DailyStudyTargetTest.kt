@@ -5,6 +5,7 @@ import com.studytimer.app.domain.export.PortableBackupMedia
 import com.studytimer.app.domain.export.ZamanBackupCodec
 import com.studytimer.app.domain.export.ZamanBackupPayload
 import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.BreakSound
 import com.studytimer.app.domain.model.AppearanceSettings
 import com.studytimer.app.domain.model.CompletionStatus
 import com.studytimer.app.domain.model.StudySession
@@ -20,6 +21,24 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 class DailyStudyTargetTest {
+
+    @Test
+    fun streakCountsConsecutiveLocalDaysAndAllowsTodayToBeInProgress() {
+        val zone = ZoneId.of("America/New_York")
+        val today = LocalDateTime.of(2026, 3, 9, 12, 0)
+        fun session(daysAgo: Long, minutes: Int): StudySession {
+            val end = today.minusDays(daysAgo).atZone(zone).toInstant().toEpochMilli()
+            val duration = minutes * 60_000L
+            return StudySession("day-$daysAgo-$minutes", TimerMode.STOPWATCH, CompletionStatus.COMPLETED,
+                end - duration, end, 0, duration, null, null, null, false)
+        }
+
+        val now = today.atZone(zone).toInstant().toEpochMilli()
+        val sessions = listOf(session(0, 10), session(1, 20), session(1, 10), session(2, 30), session(4, 60))
+        assertEquals(2, DailyStudyTargetCalculator.currentStreak(30, sessions, now, zone))
+        assertEquals(3, DailyStudyTargetCalculator.currentStreak(30, sessions + session(0, 20), now, zone))
+        assertEquals(0, DailyStudyTargetCalculator.currentStreak(60, sessions, now, zone))
+    }
 
     @Test
     fun returnsNullWhenDisabledAndAggregatesAllSubjectsAndModesForLocalDay() {
@@ -88,8 +107,8 @@ class DailyStudyTargetTest {
                 sessions = emptyList(),
                 goals = emptyList(),
                 preferences = TimerPreferencesSnapshot(),
-                appearance = AppearanceSettings(),
-                alerts = AlertSettings(),
+                appearance = AppearanceSettings(showStudyStreak = true, animateClockBackground = false),
+                alerts = AlertSettings(breakStartSound = BreakSound.CHIME, breakEndSound = BreakSound.SILENT),
                 lastSelectedSubjectId = null,
                 dailyStudyTargetMinutes = 120,
                 media = PortableBackupMedia(),
@@ -98,7 +117,12 @@ class DailyStudyTargetTest {
             zoneId = ZoneOffset.UTC,
         )
         val parsed = (ZamanBackupCodec.parseAndValidate(encoded.jsonContent) as BackupParseResult.Valid).backup
-        assertEquals(120, parsed.settings!!.dailyStudyTargetMinutes)
+        val settings = parsed.settings!!
+        assertEquals(120, settings.dailyStudyTargetMinutes)
+        assertTrue(settings.appearance.showStudyStreak)
+        assertFalse(settings.appearance.animateClockBackground)
+        assertEquals(BreakSound.CHIME, settings.alerts.breakStartSound)
+        assertEquals(BreakSound.SILENT, settings.alerts.breakEndSound)
 
         val stripped = encoded.jsonContent.replace("    \"dailyStudyTargetMinutes\": 120,\n", "")
         val parsedLegacy = (ZamanBackupCodec.parseAndValidate(stripped) as BackupParseResult.Valid).backup

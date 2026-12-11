@@ -4,20 +4,30 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Movie
+import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
 import android.os.Build
 import com.studytimer.app.domain.model.computeScaledBitmapDimensions
+import com.studytimer.app.domain.model.ClockImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.DataInputStream
+import java.io.InputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+@Suppress("DEPRECATION")
+internal sealed interface ClockAnimation {
+    data class Drawable(val image: AnimatedImageDrawable) : ClockAnimation
+    data class Legacy(val movie: Movie) : ClockAnimation
+}
+
 /**
- * Stores an optional user-selected full-screen clock background inside app-private storage
- * (`filesDir/clock_background.jpg`).
+ * Stores an optional user-selected photo or GIF in an app-private clock background file.
  *
  * - Uses Android's system document picker (`OpenDocument`), requiring zero storage permissions.
  * - Uses `ImageDecoder` on API 28+ for automatic EXIF orientation handling and bounded target sizing,
@@ -29,6 +39,7 @@ object ClockBackgroundStorage {
     private const val FILE_NAME = "clock_background.jpg"
     private const val TEMP_FILE_NAME = "clock_background.tmp"
     private const val MAX_DIMENSION_PX = 1920
+    private const val MAX_GIF_DIMENSION_PX = 1024
 
     fun backgroundFile(context: Context): File =
         File(context.applicationContext.filesDir, FILE_NAME)
@@ -42,6 +53,19 @@ object ClockBackgroundStorage {
         val appContext = context.applicationContext
         val tempFile = File(appContext.filesDir, TEMP_FILE_NAME)
         val targetFile = backgroundFile(appContext)
+
+        val gif = runCatching {
+            appContext.contentResolver.openInputStream(uri)?.use(::hasGifSignature) == true
+        }.getOrDefault(false)
+        if (gif) {
+            return@withContext runCatching {
+                val input = appContext.contentResolver.openInputStream(uri) ?: return@runCatching false
+                input.use { copyGif(it, tempFile) }
+                if (!validGif(tempFile)) return@runCatching false
+                replaceAtomically(tempFile, targetFile)
+                true
+            }.getOrDefault(false).also { tempFile.delete() }
+        }
 
         runCatching {
             val bitmap = decodeScaledBitmap(appContext, uri) ?: return@runCatching false
@@ -67,6 +91,53 @@ object ClockBackgroundStorage {
             }
             false
         }
+    }
+
+    private fun hasGifSignature(input: InputStream): Boolean {
+        val signature = ByteArray(6)
+        return runCatching { DataInputStream(input).readFully(signature) }.isSuccess &&
+            ClockImage.isGif(signature)
+    }
+
+    private fun copyGif(input: InputStream, destination: File) {
+        FileOutputStream(destination).use { output ->
+            val buffer = ByteArray(8192)
+            var size = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                size += count
+                require(size <= ClockImage.MAX_BYTES)
+                output.write(buffer, 0, count)
+            }
+            output.fd.sync()
+        }
+    }
+
+    private fun validGif(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        return bounds.outWidth in 1..MAX_GIF_DIMENSION_PX &&
+            bounds.outHeight in 1..MAX_GIF_DIMENSION_PX &&
+            runCatching { decodeAnimation(file) != null }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun decodeAnimation(file: File): ClockAnimation? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(file))
+            (drawable as? AnimatedImageDrawable)?.let { ClockAnimation.Drawable(it) }
+        } else {
+            Movie.decodeFile(file.absolutePath)?.takeIf { it.width() > 0 && it.height() > 0 }
+                ?.let { ClockAnimation.Legacy(it) }
+        }
+    }
+
+    internal suspend fun loadAnimation(context: Context): ClockAnimation? = withContext(Dispatchers.IO) {
+        val file = backgroundFile(context)
+        runCatching {
+            if (file.inputStream().use(::hasGifSignature)) decodeAnimation(file) else null
+        }.getOrNull()
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri): Bitmap? {
@@ -143,7 +214,7 @@ object ClockBackgroundStorage {
         val file = backgroundFile(context)
         if (!file.exists() || !file.isFile) return null
         val len = file.length()
-        if (len <= 0L || len > 4L * 1024L * 1024L) return null
+        if (len <= 0L || len > ClockImage.MAX_BYTES) return null
         return runCatching { file.readBytes() }.getOrNull()
     }
 
@@ -152,8 +223,19 @@ object ClockBackgroundStorage {
      * a temporary staging file WITHOUT touching the currently saved clock background photo.
      */
     suspend fun stageFromBytes(context: Context, rawBytes: ByteArray): File? = withContext(Dispatchers.IO) {
-        if (rawBytes.isEmpty() || rawBytes.size > 4 * 1024 * 1024) return@withContext null
+        if (rawBytes.isEmpty() || rawBytes.size > ClockImage.MAX_BYTES) return@withContext null
         val stagedFile = File(context.applicationContext.filesDir, "clock_background_restore.jpg.tmp")
+
+        if (ClockImage.isGif(rawBytes)) {
+            val valid = runCatching {
+                rawBytes.inputStream().use { copyGif(it, stagedFile) }
+                validGif(stagedFile)
+            }.getOrDefault(false)
+            return@withContext if (valid) stagedFile else {
+                stagedFile.delete()
+                null
+            }
+        }
         var bitmap: Bitmap? = null
         var scaled: Bitmap? = null
         try {

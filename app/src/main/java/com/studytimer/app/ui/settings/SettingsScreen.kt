@@ -80,6 +80,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.studytimer.app.data.os.AlertSoundPreviewPlayer
 import com.studytimer.app.domain.model.AccentPalette
+import com.studytimer.app.domain.model.BreakSound
+import com.studytimer.app.domain.model.StudyAudioSettings
+import androidx.compose.material3.Slider
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.ThemeMode
 import com.studytimer.app.domain.stats.StatsPeriodMode
@@ -137,6 +140,13 @@ fun SettingsScreen(
     onSetQuickPause: (Boolean) -> Unit,
     onSetStatsPeriodMode: (StatsPeriodMode) -> Unit,
     onSetCompletionSound: (CompletionSound) -> Unit,
+    onSetBreakSound: (Boolean, BreakSound) -> Unit,
+    onSetShowStudyStreak: (Boolean) -> Unit,
+    onSetAnimateClockBackground: (Boolean) -> Unit,
+    onImportStudyAudio: (Context, Uri, (Boolean) -> Unit) -> Unit,
+    onRemoveStudyAudio: (Context) -> Unit,
+    onSetStudyAudioEnabled: (Boolean) -> Unit,
+    onSetStudyAudioVolume: (Int) -> Unit,
     onSetCompletionVibration: (Boolean) -> Unit,
     onImportCustomSound: (Context, Uri, (String) -> Unit) -> Unit,
     onRemoveCustomSound: (Context) -> Unit,
@@ -570,107 +580,56 @@ fun SettingsScreen(
                     checked = alerts.vibrationEnabled,
                     onCheckedChange = onSetCompletionVibration,
                 )
+                BreakSoundPicker("Break start", uiState.alertSettings.breakStartSound) { onSetBreakSound(true, it) }
+                BreakSoundPicker("Break end", uiState.alertSettings.breakEndSound) { onSetBreakSound(false, it) }
             }
         }
 
-        // 4. Appearance card (compact Theme & Accent; clock font/background/awake live in Full Screen)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = StudyColors.Surface,
-            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Appearance",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = StudyColors.TextPrimary,
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = appearance.themeMode == mode,
-                            onClick = { onSetThemeMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = ThemeMode.entries.size,
-                            ),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = StudyColors.FocusAccentDim,
-                                activeContentColor = StudyColors.TextPrimary,
-                                inactiveContainerColor = StudyColors.SurfaceElevated,
-                                inactiveContentColor = StudyColors.TextSecondary,
-                                activeBorderColor = StudyColors.FocusAccent,
-                                inactiveBorderColor = StudyColors.BorderSubtle,
-                            ),
-                        ) {
-                            Text(mode.label, maxLines = 1)
-                        }
-                    }
-                }
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(AccentPalette.entries, key = { it.name }) { palette ->
-                        val swatch = accentPreviewColor(palette, isDark = StudyColors.IsDark)
-                        FilterChip(
-                            selected = appearance.accentPalette == palette,
-                            onClick = { onSetAccentPalette(palette) },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(swatch)
-                                )
-                            },
-                            label = { Text(palette.label, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = StudyColors.FocusAccentDim,
-                                selectedLabelColor = StudyColors.TextPrimary,
-                                containerColor = StudyColors.SurfaceElevated,
-                                labelColor = StudyColors.TextSecondary,
-                            ),
-                        )
-                    }
-                }
-                HorizontalDivider(color = StudyColors.BorderSubtle)
-                val deviceSupportsPip = remember(context) {
-                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-                }
-                SettingsToggleRow(
-                    title = "Start sessions in Full Screen",
-                    subtitle = "Open full-screen clock on Start.",
-                    checked = appearance.startInFullScreenEnabled,
-                    onCheckedChange = onSetStartInFullScreen,
-                )
-                SettingsToggleRow(
-                    title = "Quick Pause",
-                    subtitle = "Tap the clock to pause or resume.",
-                    checked = appearance.quickPauseEnabled,
-                    onCheckedChange = onSetQuickPause,
-                )
-                SettingsToggleRow(
-                    title = "Picture-in-Picture from Full Screen",
-                    subtitle = if (deviceSupportsPip) {
-                        "Floating timer when pressing Home from full screen."
-                    } else {
-                        "Picture-in-Picture is not supported on this device."
-                    },
-                    checked = deviceSupportsPip && appearance.pipOnHomeFromFullScreenEnabled,
-                    onCheckedChange = { enabled ->
-                        if (deviceSupportsPip) onSetPipOnHomeFromFullScreen(enabled)
-                    },
-                )
+        StudyAudioCard(
+            settings = uiState.alertSettings.studyAudio,
+            onImport = { uri, onResult -> onImportStudyAudio(context, uri, onResult) },
+            onRemove = { onRemoveStudyAudio(context) },
+            onSetEnabled = onSetStudyAudioEnabled,
+            onSetVolume = onSetStudyAudioVolume,
+        )
 
+        SettingsCard("Clock controls") {
+            val deviceSupportsPip = remember(context) {
+                context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
             }
+            SettingsToggleRow(
+                title = "Start sessions in Full Screen",
+                subtitle = "Open full-screen clock on Start.",
+                checked = appearance.startInFullScreenEnabled,
+                onCheckedChange = onSetStartInFullScreen,
+            )
+            SettingsToggleRow(
+                title = "Quick Pause",
+                subtitle = "Tap the clock to pause or resume.",
+                checked = appearance.quickPauseEnabled,
+                onCheckedChange = onSetQuickPause,
+            )
+            SettingsToggleRow(
+                title = "Animate GIF backgrounds",
+                subtitle = "Turn off to show a still frame.",
+                checked = appearance.animateClockBackground,
+                onCheckedChange = onSetAnimateClockBackground,
+            )
+            SettingsToggleRow(
+                title = "Picture-in-Picture from Full Screen",
+                subtitle = if (deviceSupportsPip) {
+                    "Floating timer when pressing Home from full screen."
+                } else {
+                    "Picture-in-Picture is not supported on this device."
+                },
+                checked = deviceSupportsPip && appearance.pipOnHomeFromFullScreenEnabled,
+                onCheckedChange = { enabled ->
+                    if (deviceSupportsPip) onSetPipOnHomeFromFullScreen(enabled)
+                },
+            )
         }
 
-        // 5. Stats period window preference (Calendar default vs Rolling windows ending now)
+        // Stats period window preference (Calendar default vs Rolling windows ending now)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -716,10 +675,16 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = StudyColors.TextSecondary,
                 )
+                SettingsToggleRow(
+                    title = "Daily target streak",
+                    subtitle = "Count consecutive days that meet your current target.",
+                    checked = uiState.appearance.showStudyStreak,
+                    onCheckedChange = onSetShowStudyStreak,
+                )
             }
         }
 
-        // 6. Direct Portable Backup, Restore & Erase controls
+        // Direct Portable Backup, Restore & Erase controls
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -807,6 +772,75 @@ fun SettingsScreen(
                 }
             }
         }
+        // Appearance card (compact Theme & Accent; clock font/background/awake live in Full Screen)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = StudyColors.Surface,
+            border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Appearance",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = StudyColors.TextPrimary,
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    ThemeMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = appearance.themeMode == mode,
+                            onClick = { onSetThemeMode(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = ThemeMode.entries.size,
+                            ),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = StudyColors.FocusAccentDim,
+                                activeContentColor = StudyColors.TextPrimary,
+                                inactiveContainerColor = StudyColors.SurfaceElevated,
+                                inactiveContentColor = StudyColors.TextSecondary,
+                                activeBorderColor = StudyColors.FocusAccent,
+                                inactiveBorderColor = StudyColors.BorderSubtle,
+                            ),
+                        ) {
+                            Text(mode.label, maxLines = 1)
+                        }
+                    }
+                }
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(AccentPalette.entries, key = { it.name }) { palette ->
+                        val swatch = accentPreviewColor(palette, isDark = StudyColors.IsDark)
+                        FilterChip(
+                            selected = appearance.accentPalette == palette,
+                            onClick = { onSetAccentPalette(palette) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                )
+                            },
+                            label = { Text(palette.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StudyColors.FocusAccentDim,
+                                selectedLabelColor = StudyColors.TextPrimary,
+                                containerColor = StudyColors.SurfaceElevated,
+                                labelColor = StudyColors.TextSecondary,
+                            ),
+                        )
+                    }
+                }
+
+            }
+        }
+
         TextButton(
             onClick = {
                 val sourceUrl = Uri.parse("https://github.com/yi435/Zaman-offline-Android-study-timer")
@@ -1003,5 +1037,88 @@ private fun SettingsToggleRow(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = StudyColors.Surface,
+        border = BorderStroke(1.dp, StudyColors.BorderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = StudyColors.TextPrimary)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BreakSoundPicker(title: String, selected: BreakSound, onSelect: (BreakSound) -> Unit) {
+    Text(title, style = MaterialTheme.typography.titleSmall, color = StudyColors.TextPrimary)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(BreakSound.entries, key = { it.name }) { sound ->
+            FilterChip(selected = sound == selected, onClick = { onSelect(sound) }, label = { Text(sound.label) })
+        }
+    }
+}
+
+
+@Composable
+private fun StudyAudioCard(
+    settings: StudyAudioSettings,
+    onImport: (Uri, (Boolean) -> Unit) -> Unit,
+    onRemove: () -> Unit,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetVolume: (Int) -> Unit,
+) {
+    var volume by remember(settings.volumePercent) { mutableStateOf(settings.volumePercent.toFloat()) }
+    var importing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importing = true
+            error = null
+            onImport(uri) { success ->
+                importing = false
+                if (!success) error = "Choose a supported audio file up to 32 MiB."
+            }
+        }
+    }
+
+    SettingsCard("Background audio") {
+        Text(
+            "Loop an audio file during study. The file stays on this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = StudyColors.TextSecondary,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, enabled = !importing) {
+                Text(if (settings.trackId == null) "Choose audio" else "Change audio")
+            }
+            if (settings.trackId != null) {
+                TextButton(onClick = { onRemove(); error = null }, enabled = !importing) { Text("Remove") }
+            }
+        }
+        error?.let { Text(it, color = StudyColors.DangerAccent) }
+        if (settings.trackId != null) {
+            SettingsToggleRow(
+                title = "Loop during study",
+                subtitle = settings.trackName,
+                checked = settings.enabled,
+                onCheckedChange = onSetEnabled,
+            )
+            Text("Background volume · ${volume.toInt()}%", style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = volume,
+                onValueChange = { volume = it },
+                onValueChangeFinished = { onSetVolume(volume.toInt()) },
+                valueRange = 0f..100f,
+                modifier = Modifier.semantics { contentDescription = "Background volume" },
+            )
+        }
     }
 }

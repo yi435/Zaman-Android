@@ -54,6 +54,7 @@ data class HistoryUiState(
     val subjectGoals: List<SubjectStudyGoalProgress> = emptyList(),
     val dailyStudyTargetMinutes: Int? = null,
     val dailyTargetProgress: DailyStudyTargetProgress? = null,
+    val studyStreak: Int? = null,
     val weeklyGoalProgress: WeeklyGoalProgress = WeeklyGoalProgress.NotImplemented(0),
 )
 
@@ -71,6 +72,7 @@ class HistoryViewModel(
         val statsPeriodMode: StatsPeriodMode,
         val range: StatsRange,
         val clockCtx: ClockContext,
+        val showStudyStreak: Boolean = false,
     )
 
     private val goalsAndRangeFlow = combine(
@@ -81,6 +83,8 @@ class HistoryViewModel(
         clockContextFlow,
     ) { goals, dailyTarget, periodMode, range, clockCtx ->
         GoalsRangeContext(goals, dailyTarget, periodMode, range, clockCtx)
+    }.combine(repository.showStudyStreakFlow) { context, show ->
+        context.copy(showStudyStreak = show)
     }
 
     val uiState: StateFlow<HistoryUiState> = combine(
@@ -133,6 +137,9 @@ class HistoryViewModel(
             subjectGoals = evaluatedGoals,
             dailyStudyTargetMinutes = dailyTargetMinutes,
             dailyTargetProgress = dailyProgress,
+            studyStreak = dailyTargetMinutes?.takeIf { ctx.showStudyStreak }?.let { target ->
+                DailyStudyTargetCalculator.currentStreak(target, sessions, clockCtx.wallClockMs, clockCtx.zoneId)
+            },
             weeklyGoalProgress = goalProgress,
         )
     }.stateIn(

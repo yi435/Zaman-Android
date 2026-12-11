@@ -1,6 +1,9 @@
 package com.studytimer.app.data.repository
 
 import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.BreakSound
+import com.studytimer.app.domain.model.didStartBreak
+import com.studytimer.app.domain.model.isBreak
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.CountdownPreset
 import com.studytimer.app.domain.model.PomodoroPreset
@@ -342,6 +345,21 @@ class TimerRepository(
     suspend fun setHasCustomClockBackground(hasCustom: Boolean, selectImmediately: Boolean = false) {
         preferences.setHasCustomClockBackground(hasCustom, selectImmediately)
     }
+
+    suspend fun currentStudyAudio() = preferences.currentAlertSettings().studyAudio
+
+    suspend fun setStudyAudioTrack(id: String?, name: String?) = preferences.setStudyAudioTrack(id, name)
+
+    suspend fun setStudyAudioEnabled(enabled: Boolean) = preferences.setStudyAudioEnabled(enabled)
+
+    suspend fun setStudyAudioVolume(percent: Int) = preferences.setStudyAudioVolume(percent)
+
+    suspend fun setBreakSound(forStart: Boolean, sound: BreakSound) =
+        preferences.setBreakSound(forStart, sound)
+
+    suspend fun setShowStudyStreak(show: Boolean) = preferences.setShowStudyStreak(show)
+
+    suspend fun setAnimateClockBackground(animate: Boolean) = preferences.setAnimateClockBackground(animate)
 
     suspend fun setCompletionSound(sound: com.studytimer.app.domain.model.CompletionSound) {
         preferences.setCompletionSound(sound)
@@ -862,6 +880,7 @@ class TimerRepository(
         var overrideChanged = false
         var createdDraftId: String? = null
         var committedState: ActiveTimerState? = null
+        var breakStarted = false
 
         val effects = database.withTransaction {
             val current = database.activeTimerDao().get()?.toDomain()
@@ -875,6 +894,7 @@ class TimerRepository(
             )
             database.activeTimerDao().upsert(ActiveTimerStateEntity.fromDomain(result.state))
             committedState = result.state
+            breakStarted = didStartBreak(current, result.state)
             var anyDraftInserted = false
             result.effects.forEach { effect ->
                 if (effect is EngineEffect.PersistDraft) {
@@ -921,15 +941,31 @@ class TimerRepository(
 
                 is EngineEffect.ShowCompletionNotification -> {
                     val alertSettings = preferences.currentAlertSettings()
+                    val cue = when {
+                        effect.completedPhase.isBreak() -> alertSettings.breakEndSound
+                        breakStarted && alertSettings.breakStartSound != BreakSound.SILENT -> alertSettings.breakStartSound
+                        else -> BreakSound.DEFAULT
+                    }
                     notifier.showCompletionNotification(
                         completedPhase = effect.completedPhase,
                         nextPhase = effect.nextPhase,
                         completionId = effect.completionId,
-                        alertSettings = alertSettings,
+                        alertSettings = alertSettings.copy(completionSound = cue.completionSound(alertSettings.completionSound)),
                     )
                 }
 
                 is EngineEffect.PersistDraft -> Unit // Already committed inside the Room transaction.
+            }
+        }
+        if (breakStarted && effects.none { it is EngineEffect.ShowCompletionNotification }) {
+            val alerts = preferences.currentAlertSettings()
+            if (alerts.breakStartSound != BreakSound.SILENT) {
+                committedState?.let { state ->
+                    notifier.showBreakStarted(
+                        state.phase, "break-start-${state.segmentId}",
+                        alerts.copy(completionSound = alerts.breakStartSound.completionSound(alerts.completionSound)),
+                    )
+                }
             }
         }
         committedState?.let { finalState ->

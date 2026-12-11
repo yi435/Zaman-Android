@@ -13,12 +13,47 @@ enum class CompletionSound(val label: String) {
     }
 }
 
+enum class BreakSound(val label: String) {
+    DEFAULT("Completion sound"),
+    SILENT("Silent"),
+    CHIME("Chime"),
+    BELL("Soft bell");
+
+    fun completionSound(default: CompletionSound): CompletionSound = when (this) {
+        DEFAULT -> default
+        SILENT -> CompletionSound.SILENT
+        CHIME -> CompletionSound.GENTLE_CHIME
+        BELL -> CompletionSound.SOFT_BELL
+    }
+
+    companion object {
+        fun fromStored(value: String?, default: BreakSound): BreakSound =
+            entries.firstOrNull { it.name == value } ?: default
+    }
+}
+
+fun TimerPhase.isBreak(): Boolean = this == TimerPhase.SHORT_BREAK || this == TimerPhase.LONG_BREAK
+
+fun didStartBreak(previous: ActiveTimerState, next: ActiveTimerState): Boolean =
+    next.phase.isBreak() && next.status == TimerStatus.RUNNING &&
+        (next.phase != previous.phase || previous.status == TimerStatus.IDLE)
+
+data class StudyAudioSettings(
+    val trackId: String? = null,
+    val trackName: String? = null,
+    val enabled: Boolean = false,
+    val volumePercent: Int = 30,
+)
+
 data class AlertSettings(
     val completionSound: CompletionSound = CompletionSound.SYSTEM_DEFAULT,
     val vibrationEnabled: Boolean = true,
     val customSoundFileName: String? = null,
     val customSoundDisplayName: String? = null,
     val customSoundRevision: Long = 0L,
+    val breakStartSound: BreakSound = BreakSound.SILENT,
+    val breakEndSound: BreakSound = BreakSound.DEFAULT,
+    val studyAudio: StudyAudioSettings = StudyAudioSettings(),
 ) {
     val hasCustomSound: Boolean
         get() = !customSoundFileName.isNullOrBlank() && customSoundRevision > 0L

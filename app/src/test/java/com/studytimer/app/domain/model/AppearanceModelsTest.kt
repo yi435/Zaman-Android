@@ -50,7 +50,11 @@ class AppearanceModelsTest {
         assertEquals(AccentPalette.AMBER, AccentPalette.fromStored("unknown"))
 
         // Clock fonts
-        assertEquals(4, ClockFontStyle.entries.size)
+        assertEquals(8, ClockFontStyle.entries.size)
+        assertEquals(ClockFontStyle.BOOK_BOLD, ClockFontStyle.fromStored("book_bold"))
+        assertEquals(ClockFontStyle.TALL_SANS, ClockFontStyle.fromStored("tall_sans"))
+        assertEquals(ClockFontStyle.TERMINAL, ClockFontStyle.fromStored("terminal"))
+        assertEquals(ClockFontStyle.HANDWRITTEN, ClockFontStyle.fromStored("handwritten"))
         assertEquals(ClockFontStyle.PRECISION_MONO, ClockFontStyle.fromStored("precision_mono"))
         assertEquals(ClockFontStyle.MODERN_SANS, ClockFontStyle.fromStored("MODERN_SANS"))
         assertEquals(ClockFontStyle.SOFT_GEOMETRIC, ClockFontStyle.fromStored("soft_geometric"))

@@ -15,6 +15,8 @@ import com.studytimer.app.domain.export.ValidatedZamanBackup
 import com.studytimer.app.domain.export.ZamanBackupCodec
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.BreakSound
+import com.studytimer.app.data.os.StudyAudioStorage
 import com.studytimer.app.domain.model.AppearanceSettings
 import com.studytimer.app.domain.model.CompletionSound
 import com.studytimer.app.domain.model.ThemeMode
@@ -147,6 +149,52 @@ class SettingsViewModel(
         viewModelScope.launch {
             timerRepository.setStatsPeriodMode(mode)
         }
+    }
+
+    fun importStudyAudio(context: Context, uri: Uri, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val app = context.applicationContext
+            val track = StudyAudioStorage.import(app, uri)
+            if (track == null) {
+                onResult(false)
+                return@launch
+            }
+            val previous = timerRepository.currentStudyAudio().trackId
+            val saved = runCatching { timerRepository.setStudyAudioTrack(track.id, track.name) }.isSuccess
+            val obsolete = if (saved) previous else track.id
+            obsolete?.let { id -> withContext(Dispatchers.IO) { StudyAudioStorage.trackFile(app, id).delete() } }
+            onResult(saved)
+        }
+    }
+
+    fun removeStudyAudio(context: Context) {
+        viewModelScope.launch {
+            val previous = timerRepository.currentStudyAudio().trackId
+            timerRepository.setStudyAudioTrack(null, null)
+            previous?.let { id ->
+                withContext(Dispatchers.IO) { StudyAudioStorage.trackFile(context.applicationContext, id).delete() }
+            }
+        }
+    }
+
+    fun setStudyAudioEnabled(enabled: Boolean) {
+        viewModelScope.launch { timerRepository.setStudyAudioEnabled(enabled) }
+    }
+
+    fun setStudyAudioVolume(percent: Int) {
+        viewModelScope.launch { timerRepository.setStudyAudioVolume(percent) }
+    }
+
+    fun setBreakSound(forStart: Boolean, sound: BreakSound) {
+        viewModelScope.launch { timerRepository.setBreakSound(forStart, sound) }
+    }
+
+    fun setAnimateClockBackground(animate: Boolean) {
+        viewModelScope.launch { timerRepository.setAnimateClockBackground(animate) }
+    }
+
+    fun setShowStudyStreak(show: Boolean) {
+        viewModelScope.launch { timerRepository.setShowStudyStreak(show) }
     }
 
     fun setCompletionSound(sound: CompletionSound) {

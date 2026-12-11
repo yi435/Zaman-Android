@@ -1,7 +1,11 @@
 package com.studytimer.app
 
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.graphics.drawable.Icon
 import android.content.pm.PackageManager
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -31,6 +35,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.studytimer.app.domain.model.ActiveTimerState
 import com.studytimer.app.domain.model.AppearanceSettings
+import com.studytimer.app.data.os.timerActionPendingIntent
+import com.studytimer.app.data.os.StudyAudioService
+import com.studytimer.app.domain.model.AlertSettings
+import com.studytimer.app.domain.model.isBreak
+import com.studytimer.app.domain.model.OngoingNotificationAction
+import com.studytimer.app.domain.model.TimerStatus
+import com.studytimer.app.domain.timer.TimerActionTarget
 import com.studytimer.app.domain.model.shouldEnterPipOnUserLeave
 import com.studytimer.app.domain.model.shouldKeepScreenOn
 import com.studytimer.app.ui.navigation.StudyTimerApp
@@ -41,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var pipEligible by mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
     private var deviceSupportsPip: Boolean = false
+    private var pipParams: PictureInPictureParams? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +69,8 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
             val activeTimerState by app.timerRepository.activeTimerStateFlow
                 .collectAsStateWithLifecycle(initialValue = ActiveTimerState.initial())
+            val alerts by app.preferencesRepository.alertSettingsFlow
+                .collectAsStateWithLifecycle(initialValue = AlertSettings())
             var isFullScreenClock by rememberSaveable { mutableStateOf(false) }
 
             val canEnterPip = shouldEnterPipOnUserLeave(
@@ -66,17 +80,18 @@ class MainActivity : ComponentActivity() {
                 deviceSupportsPip = deviceSupportsPip,
             )
 
-            LaunchedEffect(canEnterPip, deviceSupportsPip) {
+            LaunchedEffect(canEnterPip, isInPipMode, activeTimerState, deviceSupportsPip) {
                 pipEligible = canEnterPip
                 if (deviceSupportsPip) {
-                    runCatching {
-                        val builder = PictureInPictureParams.Builder()
-                            .setAspectRatio(Rational(16, 9))
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            builder.setAutoEnterEnabled(canEnterPip)
-                        }
-                        setPictureInPictureParams(builder.build())
+                    val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+                    val actions = if (canEnterPip || isInPipMode) pipActions(activeTimerState) else emptyList()
+                    builder.setActions(actions)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        builder.setAutoEnterEnabled(canEnterPip)
                     }
+                    val params = builder.build()
+                    pipParams = params
+                    runCatching { setPictureInPictureParams(params) }
                 }
             }
 
@@ -125,6 +140,20 @@ class MainActivity : ComponentActivity() {
                 isForegrounded = false
             }
 
+            val startAudio = isForegrounded && alerts.studyAudio.enabled && alerts.studyAudio.trackId != null &&
+                activeTimerState.status == TimerStatus.RUNNING && !activeTimerState.phase.isBreak()
+            LaunchedEffect(startAudio) {
+                if (startAudio) {
+                    try {
+                        ContextCompat.startForegroundService(
+                            this@MainActivity, Intent(this@MainActivity, StudyAudioService::class.java),
+                        )
+                    } catch (_: IllegalStateException) {
+                        // Android stopped considering the activity visible before starting the service.
+                    }
+                }
+            }
+
             val keepAwake = shouldKeepScreenOn(
                 keepScreenOnEnabled = appearance.keepScreenOnWhileRunning,
                 timerStatus = activeTimerState.status,
@@ -162,14 +191,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipEligible && deviceSupportsPip && !isInPictureInPictureMode) {
-            runCatching {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
-            }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && pipEligible && !isInPictureInPictureMode) {
+            pipParams?.let { params -> runCatching { enterPictureInPictureMode(params) } }
         }
+    }
+
+    private fun pipActions(state: ActiveTimerState): List<RemoteAction> {
+        val target = TimerActionTarget.fromState(state) ?: return emptyList()
+        val (action, icon, label) = when (state.status) {
+            TimerStatus.RUNNING -> Triple(OngoingNotificationAction.PAUSE, android.R.drawable.ic_media_pause, "Pause")
+            TimerStatus.PAUSED -> Triple(OngoingNotificationAction.RESUME, android.R.drawable.ic_media_play, "Resume")
+            TimerStatus.IDLE -> return emptyList()
+        }
+        return listOf(RemoteAction(
+            Icon.createWithResource(this, icon), label, label, timerActionPendingIntent(this, action, target),
+        ))
     }
 
     override fun onPictureInPictureModeChanged(
