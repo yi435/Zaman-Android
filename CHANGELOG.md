@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+Version code 5.
+
+- Use a GIF for the full-screen clock background or choose from more clock fonts.
+- Loop a local audio file during study sessions.
+- Choose cues for study completion, break start and break completion. Preview tones in Settings or send an Android test alert.
+- Pause and resume the timer from the floating clock.
+- See how many consecutive days you’ve reached your study goal.
+- Find timer and notification controls higher in Settings.
+- Use the new frameless watch logo.
+
 ## 1.0.0 · 6 December 2026
 
 Version code 4. The first stable version brings the offline stopwatch, countdown and Pomodoro timers, session history, optional goals, full-screen clock and local backup and restore. It includes the third-party library and font notices in the APK.

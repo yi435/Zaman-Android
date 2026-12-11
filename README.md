@@ -1,5 +1,7 @@
 # Zaman
 
+<img src="fastlane/metadata/android/en-US/images/icon.png" width="96" alt="Zaman logo">
+
 Zaman means *time* in Arabic. It’s an offline study timer for Android 8.0 and newer. Start a stopwatch, set a countdown, or alternate study and breaks with Pomodoro.
 
 <a href="docs/images/focus.png"><img src="docs/images/focus.png" width="220" alt="Pomodoro set to 25 minutes"></a>
@@ -10,9 +12,9 @@ Pause from the notification or use the floating clock while reading in another a
 
 ## Install
 
-Download the developer-signed Zaman 1.0.0 APK on your Android phone and open it to install. The release page includes install instructions and the SHA-256 checksum. F-Droid distribution is planned.
+Download the developer-signed Zaman 1.1.0 APK on your Android phone and open it to install. The release page includes install instructions and the SHA-256 checksum. F-Droid distribution is planned.
 
-[Download Zaman 1.0.0](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/download/v1.0.0/Zaman-1.0.0.apk) · [Release and checksum](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/tag/v1.0.0)
+[Download Zaman 1.1.0](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/download/v1.1.0/Zaman-1.1.0.apk) · [Release and checksum](https://github.com/yi435/Zaman-offline-Android-study-timer/releases/tag/v1.1.0)
 
 [Build from source](docs/BUILDING.md) · [Release notes](CHANGELOG.md) · [Privacy](PRIVACY.md)
 

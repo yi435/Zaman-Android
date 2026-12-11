@@ -79,6 +79,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.studytimer.app.data.os.AlertSoundPreviewPlayer
+import com.studytimer.app.data.os.TimerNotificationHelper
 import com.studytimer.app.domain.model.AccentPalette
 import com.studytimer.app.domain.model.BreakSound
 import com.studytimer.app.domain.model.StudyAudioSettings
@@ -161,6 +162,8 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val previewPlayer = remember(context) { AlertSoundPreviewPlayer(context) }
+    val timerNotifier = remember(context) { TimerNotificationHelper(context) }
+    var alertTestStatus by remember { mutableStateOf<String?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
     DisposableEffect(previewPlayer) {
         onDispose { previewPlayer.stop() }
@@ -215,6 +218,10 @@ fun SettingsScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notificationAvailability = evaluateNotificationAvailability(context)
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        previewPlayer.stop()
     }
 
     val prefs = uiState.preferences
@@ -357,7 +364,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Completion Alerts (Built-in previews, local sound import, and vibration)
+        // 3. Timer Alerts (Built-in previews, local sound import, and vibration)
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = StudyColors.Surface,
@@ -374,7 +381,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Alert Sound & Vibration",
+                        text = "Study ends",
                         style = MaterialTheme.typography.titleMedium,
                         color = StudyColors.TextPrimary,
                     )
@@ -397,9 +404,33 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Preview")
+                        Text("Preview tone")
                     }
                 }
+
+                Text(
+                    "Plays when a focus timer or countdown reaches zero. Previews use media volume.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudyColors.TextSecondary,
+                )
+                OutlinedButton(
+                    onClick = {
+                        previewPlayer.stop()
+                        alertTestStatus = timerNotifier.testStudyEndAlert(alerts)
+                    },
+                    enabled = notificationAvailability == NotificationAvailability.ENABLED,
+                ) {
+                    Text("Test Android alert")
+                }
+                Text(
+                    if (notificationAvailability == NotificationAvailability.ENABLED) {
+                        alertTestStatus ?: "Test the study-end notification with your phone’s alert settings."
+                    } else {
+                        "Enable notifications for alerts when Zaman is in the background or your phone is locked."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudyColors.TextSecondary,
+                )
 
                 val soundChoices = remember(alerts.hasCustomSound) {
                     buildList {
@@ -425,6 +456,7 @@ fun SettingsScreen(
                             selected = alerts.completionSound == sound,
                             onClick = {
                                 previewError = null
+                                alertTestStatus = null
                                 onSetCompletionSound(sound)
                                 if (sound != CompletionSound.SILENT) {
                                     previewPlayer.playPreview(
@@ -545,14 +577,6 @@ fun SettingsScreen(
                     }
                 }
 
-                previewError?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = StudyColors.DangerAccent,
-                    )
-                }
-
                 when (val status = uiState.soundImportStatus) {
                     DataOperationStatus.Idle -> Unit
                     is DataOperationStatus.Success -> Text(
@@ -575,13 +599,42 @@ fun SettingsScreen(
                 HorizontalDivider(color = StudyColors.BorderSubtle)
 
                 SettingsToggleRow(
-                    title = "Vibrate on completion",
-                    subtitle = null,
+                    title = "Vibrate with timer alerts",
+                    subtitle = "Uses Android notification settings.",
                     checked = alerts.vibrationEnabled,
                     onCheckedChange = onSetCompletionVibration,
                 )
-                BreakSoundPicker("Break start", uiState.alertSettings.breakStartSound) { onSetBreakSound(true, it) }
-                BreakSoundPicker("Break end", uiState.alertSettings.breakEndSound) { onSetBreakSound(false, it) }
+                BreakSoundPicker(
+                    title = "Break starts",
+                    description = "Plays when a break begins. If a break starts automatically, the chosen tone replaces the study-end tone.",
+                    selected = alerts.breakStartSound,
+                ) { sound ->
+                    onSetBreakSound(true, sound)
+                    previewError = null
+                    previewPlayer.playPreview(
+                        sound.completionSound(alerts.completionSound),
+                        alerts.customSoundFileName,
+                    ) { previewError = it }
+                }
+                BreakSoundPicker(
+                    title = "Break ends",
+                    description = "Plays when the break timer reaches zero.",
+                    selected = alerts.breakEndSound,
+                ) { sound ->
+                    onSetBreakSound(false, sound)
+                    previewError = null
+                    previewPlayer.playPreview(
+                        sound.completionSound(alerts.completionSound),
+                        alerts.customSoundFileName,
+                    ) { previewError = it }
+                }
+                previewError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StudyColors.DangerAccent,
+                    )
+                }
             }
         }
 
@@ -1057,8 +1110,14 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BreakSoundPicker(title: String, selected: BreakSound, onSelect: (BreakSound) -> Unit) {
+private fun BreakSoundPicker(
+    title: String,
+    description: String,
+    selected: BreakSound,
+    onSelect: (BreakSound) -> Unit,
+) {
     Text(title, style = MaterialTheme.typography.titleSmall, color = StudyColors.TextPrimary)
+    Text(description, style = MaterialTheme.typography.bodySmall, color = StudyColors.TextSecondary)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(BreakSound.entries, key = { it.name }) { sound ->
             FilterChip(selected = sound == selected, onClick = { onSelect(sound) }, label = { Text(sound.label) })

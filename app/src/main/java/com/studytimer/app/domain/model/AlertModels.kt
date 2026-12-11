@@ -1,7 +1,7 @@
 package com.studytimer.app.domain.model
 
 enum class CompletionSound(val label: String) {
-    SYSTEM_DEFAULT("Default"),
+    SYSTEM_DEFAULT("Phone default"),
     GENTLE_CHIME("Chime"),
     SOFT_BELL("Soft Bell"),
     CUSTOM("Custom"),
@@ -13,8 +13,15 @@ enum class CompletionSound(val label: String) {
     }
 }
 
+fun shouldPlayForegroundCue(
+    sound: CompletionSound,
+    notificationsEnabled: Boolean,
+    appInForeground: Boolean,
+    phoneAllowsSound: Boolean,
+): Boolean = !notificationsEnabled && appInForeground && phoneAllowsSound && sound != CompletionSound.SILENT
+
 enum class BreakSound(val label: String) {
-    DEFAULT("Completion sound"),
+    DEFAULT("Same as study ends"),
     SILENT("Silent"),
     CHIME("Chime"),
     BELL("Soft bell");

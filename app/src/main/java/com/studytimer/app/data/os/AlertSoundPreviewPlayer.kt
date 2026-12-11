@@ -8,12 +8,14 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.studytimer.app.domain.model.AlertChannelResolver
 import com.studytimer.app.domain.model.CompletionSound
 
 /**
  * Plays short, bounded audible previews for built-in completion sounds and user-imported local
- * sounds in Settings. Always stops prior playback before starting a new preview and auto-stops
+ * sounds. The same player handles foreground timer cues using notification audio attributes.
+ * It stops prior playback before starting a new clip and auto-stops
  * after [MAX_PREVIEW_DURATION_MS] so long audio clips never keep looping.
  */
 class AlertSoundPreviewPlayer(context: Context) {
@@ -27,18 +29,30 @@ class AlertSoundPreviewPlayer(context: Context) {
         sound: CompletionSound,
         customSoundFileName: String? = null,
         onError: (String) -> Unit = {},
+    ) = play(sound, customSoundFileName, AudioAttributes.USAGE_MEDIA, onError)
+
+    fun playTimerCue(sound: CompletionSound, customSoundFileName: String?) =
+        play(sound, customSoundFileName, AudioAttributes.USAGE_NOTIFICATION) { message ->
+            Log.w("ZamanTimerCue", message)
+        }
+
+    private fun play(
+        sound: CompletionSound,
+        customSoundFileName: String?,
+        usage: Int,
+        onError: (String) -> Unit,
     ) {
         stop()
         if (sound == CompletionSound.SILENT) return
 
         val audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setUsage(usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
         when (sound) {
             CompletionSound.SYSTEM_DEFAULT -> {
-                val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val defaultUri = RingtoneManager.getActualDefaultRingtoneUri(appContext, RingtoneManager.TYPE_NOTIFICATION)
                 if (defaultUri == null) {
                     onError("No system default notification sound is configured.")
                     return
@@ -52,7 +66,12 @@ class AlertSoundPreviewPlayer(context: Context) {
                     r.audioAttributes = audioAttributes
                     ringtone = r
                     r.play()
-                    mainHandler.postDelayed(autoStopRunnable, MAX_PREVIEW_DURATION_MS)
+                    if (r.isPlaying) {
+                        mainHandler.postDelayed(autoStopRunnable, MAX_PREVIEW_DURATION_MS)
+                    } else {
+                        stop()
+                        onError("The phone did not play its default notification sound.")
+                    }
                 }.onFailure {
                     stop()
                     onError("Unable to play system sound preview.")
@@ -98,30 +117,40 @@ class AlertSoundPreviewPlayer(context: Context) {
         try {
             player.setAudioAttributes(audioAttributes)
             configureDataSource(player)
-            player.setOnCompletionListener { stop() }
-            player.setOnErrorListener { _, _, _ ->
-                stop()
+            player.setOnCompletionListener { if (mediaPlayer === it) stop() }
+            player.setOnPreparedListener {
+                if (mediaPlayer === it) {
+                    runCatching {
+                        it.start()
+                        mainHandler.postDelayed(autoStopRunnable, MAX_PREVIEW_DURATION_MS)
+                    }.onFailure {
+                        stop()
+                        onError("Unable to play this sound.")
+                    }
+                }
+            }
+            player.setOnErrorListener { failedPlayer, _, _ ->
+                if (mediaPlayer === failedPlayer) {
+                    stop()
+                    onError("Unable to play this sound.")
+                }
                 true
             }
-            player.prepare()
             mediaPlayer = player
-            player.start()
-            mainHandler.postDelayed(autoStopRunnable, MAX_PREVIEW_DURATION_MS)
-        } catch (t: Throwable) {
-            runCatching { player.release() }
-            stop()
-            onError(t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to preview sound.")
+            player.prepareAsync()
+        } catch (_: Exception) {
+            if (mediaPlayer === player) stop() else runCatching { player.release() }
+            onError("Unable to open this sound.")
         }
     }
 
     fun stop() {
         mainHandler.removeCallbacks(autoStopRunnable)
         ringtone?.let { r ->
-            runCatching { if (r.isPlaying) r.stop() }
+            runCatching { r.stop() }
         }
         ringtone = null
         mediaPlayer?.let { mp ->
-            runCatching { if (mp.isPlaying) mp.stop() }
             runCatching { mp.release() }
         }
         mediaPlayer = null

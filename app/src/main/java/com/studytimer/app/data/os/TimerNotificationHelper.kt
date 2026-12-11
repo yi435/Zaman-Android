@@ -1,6 +1,7 @@
 package com.studytimer.app.data.os
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,12 +9,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.studytimer.app.MainActivity
 import com.studytimer.app.R
 import com.studytimer.app.domain.model.AlertChannelResolver
@@ -25,6 +32,7 @@ import com.studytimer.app.domain.model.ClockSample
 import com.studytimer.app.domain.model.OngoingNotificationAction
 import com.studytimer.app.domain.model.OngoingTimerNotificationResolver
 import com.studytimer.app.domain.model.TimerPhase
+import com.studytimer.app.domain.model.shouldPlayForegroundCue
 
 interface TimerNotifier {
     fun ensureChannels(settings: AlertSettings = AlertSettings())
@@ -40,7 +48,10 @@ interface TimerNotifier {
     fun clearOngoingTimerNotification() {}
 }
 
-class TimerNotificationHelper(private val context: Context) : TimerNotifier {
+class TimerNotificationHelper(context: Context) : TimerNotifier {
+    private val context = context.applicationContext
+    private val foregroundPlayer = AlertSoundPreviewPlayer(this.context)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun ensureChannels(settings: AlertSettings) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -103,19 +114,9 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
         alertSettings: AlertSettings,
         breakStarted: Boolean,
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-
-        ensureChannels(alertSettings)
-        val (spec, soundUri) = resolveVerifiedChannelAndSound(alertSettings)
-        if (spec.sound == CompletionSound.CUSTOM && soundUri != null) {
-            // Re-affirm SystemUI read permission on each notification across reboots/process restarts.
-            CustomSoundStorage.grantSystemReadPermission(context, soundUri)
+        if (!notificationsEnabled()) {
+            mainHandler.post { playForegroundCue(alertSettings) }
+            return
         }
 
         val title = if (breakStarted) "Break started" else when (completedPhase) {
@@ -139,6 +140,63 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
                 "Break complete — Focus ready."
             else -> "Ready for your next focus session."
         }
+
+        postAlert(completionId.hashCode(), title, body, alertSettings)
+    }
+
+    fun testStudyEndAlert(settings: AlertSettings): String {
+        if (!notificationsEnabled()) return "Enable notifications to test a background alert."
+
+        ensureChannels(settings)
+        val (spec, _) = resolveVerifiedChannelAndSound(settings)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = manager?.getNotificationChannel(spec.channelId)
+        if (channel?.importance == NotificationManager.IMPORTANCE_NONE) {
+            return "This timer notification category is blocked in Android settings."
+        }
+
+        val posted = postAlert(
+            TEST_ALERT_ID,
+            "Test study-end alert",
+            "This is how Android delivers your study-end notification.",
+            settings,
+        )
+        return when {
+            !posted -> "Android notifications are unavailable."
+            spec.sound == CompletionSound.SILENT -> "Test sent with the Silent sound selection."
+            channel == null || channel.sound == null || channel.importance < NotificationManager.IMPORTANCE_DEFAULT ->
+                "Test sent. Android has muted this timer notification category."
+            else -> "Test sent. If it was quiet, check notification volume, ringer mode and Do Not Disturb."
+        }
+    }
+
+    private fun notificationsEnabled(): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    private fun playForegroundCue(settings: AlertSettings) {
+        val spec = AlertChannelResolver.resolve(settings)
+
+        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            context.getSystemService(PowerManager::class.java)?.isInteractive == true &&
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val phoneAllowsSound = audioManager?.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            audioManager.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0 &&
+            manager?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+        if (shouldPlayForegroundCue(spec.sound, notificationsEnabled(), foreground, phoneAllowsSound)) {
+            foregroundPlayer.playTimerCue(spec.sound, spec.customSoundFileName)
+        }
+    }
+
+    private fun postAlert(
+        id: Int,
+        title: String,
+        body: String,
+        settings: AlertSettings,
+    ): Boolean {
+        ensureChannels(settings)
+        val spec = resolveVerifiedChannelAndSound(settings).first
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -166,10 +224,12 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
             builder.setSilent(true)
         }
 
-        try {
-            NotificationManagerCompat.from(context).notify(completionId.hashCode(), builder.build())
+        return try {
+            NotificationManagerCompat.from(context).notify(id, builder.build())
+            true
         } catch (_: SecurityException) {
             // Permission revoked concurrently: never block timer completion or draft persistence.
+            false
         }
     }
 
@@ -293,6 +353,7 @@ class TimerNotificationHelper(private val context: Context) : TimerNotifier {
     }
 
     companion object {
+        private const val TEST_ALERT_ID = 2004
         const val ONGOING_NOTIFICATION_TAG = "zaman_ongoing_timer"
         const val ONGOING_NOTIFICATION_ID = 2002
     }
